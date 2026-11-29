@@ -1,0 +1,5 @@
+# runtime artifacts
+*.db
+__pycache__/
+*.pyc
+.aegis/

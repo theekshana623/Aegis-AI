@@ -1,0 +1,5 @@
+# Core runtime uses only the Python standard library (sqlite3, argparse, json, re).
+pyyaml>=6.0        # YAML config
+requests>=2.28     # optional, for future authorized HTTP evidence capture
+pytest>=7.0        # tests
+# External tools (optional, auto-detected): semgrep, nuclei, clang, gdb, ghidra.

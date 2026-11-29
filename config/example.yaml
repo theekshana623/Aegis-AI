@@ -1,0 +1,29 @@
+# Aegis Research AI — example configuration
+session:
+  name: "example-research"
+  db: "aegis.db"
+
+# Authorization is REQUIRED for any active testing. Nothing active runs without
+# an in-scope, authorized target AND explicit operator approval.
+authorization:
+  require_operator_approval: true     # gate all active actions
+  default_authorized: false
+
+targets:
+  - name: "authorized-web-lab"
+    domain: web
+    authorized: true                  # operator asserts written authorization
+    scope:                            # allowlist (host globs); everything else refused
+      - "*.authorized-lab.test"
+    rate_limit_rps: 20
+
+  - name: "stm32-openblt"
+    domain: embedded
+    authorized: true
+    commit: "<pin exact commit>"
+    source_root: "/path/to/openblt"
+
+tools:
+  semgrep: { enabled: true, config: "auto" }     # passive static
+  nuclei:  { enabled: true, rate_limit: 20 }      # ACTIVE — gated
+  clang:   { enabled: true }
