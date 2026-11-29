@@ -1,0 +1,3 @@
+# Web dashboard (optional add-on to the stdlib-only core).
+Flask>=3.0
+gunicorn>=21.2

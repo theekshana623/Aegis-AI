@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}About · Aegis Research AI{% endblock %}
+{% block body %}
+<h1 class="page">About this dashboard</h1>
+<p class="sub">A read-only web view over the Aegis engine. All analysis runs in the CLI/engine; this UI never mutates research data.</p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Two research domains</h2>
+    <p><b>Web Application &amp; API Security</b> — passive analysis (JS endpoints, CORS, JWT,
+    headers) plus authorization-gated active tooling.</p>
+    <p><b>Embedded / Firmware Security</b> — STM32 / OpenBLT source analysis via Clang AST
+    (regex fallback) and ELF inspection, with a libFuzzer harness pipeline.</p>
+  </div>
+  <div class="card">
+    <h2>Validation integrity</h2>
+    <ul>
+      <li>Evidence is categorised: static / dynamic / impact / hardware / host-sim.</li>
+      <li>A crash is a <b>dynamic reproduction</b> — it sets <code>reproduced=true</code> but stays <b>POTENTIAL</b>.</li>
+      <li><b>CONFIRMED</b> additionally requires separate <b>impact</b> evidence.</li>
+      <li>Severity is never auto-escalated. No fabricated findings.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Research workflow</h2>
+  <div class="flow">
+    {% for step in workflow %}<span class="step on">{{ step }}</span>{% endfor %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Classifications</h2>
+  <div class="legend">
+    {% for k in CLASS_ORDER %}
+      <span><span class="dot" style="background:{{ CLASS_COLOR[k] }}"></span>{{ k }}</span>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Architecture</h2>
+  <p class="muted">Flask (read-only) → <code>aegis.webui.data.Repo</code> → SQLite (<code>mode=ro</code>)
+  ← written by the Aegis engine &amp; modules. The dashboard adds no analysis capability of its own.</p>
+</div>
+{% endblock %}

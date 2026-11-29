@@ -1,0 +1,8 @@
+.git
+__pycache__/
+*.pyc
+*.db
+instance/
+docs/screenshots/
+.pytest_cache/
+*.log

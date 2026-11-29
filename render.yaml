@@ -1,0 +1,15 @@
+# Render.com blueprint for the Aegis Research AI dashboard.
+# Deploy: push to GitHub, then New + → Blueprint → select this repo.
+services:
+  - type: web
+    name: aegis-research-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-web.txt
+    startCommand: python scripts/seed_dashboard_db.py instance/aegis.db && gunicorn -b 0.0.0.0:$PORT -w 2 "aegis.webui.app:create_app()"
+    envVars:
+      - key: AEGIS_DB
+        value: instance/aegis.db
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+    healthCheckPath: /healthz

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Findings · Aegis Research AI{% endblock %}
+{% block body %}
+<h1 class="page">Findings</h1>
+<p class="sub">{{ findings|length }} finding(s) in session <code>{{ session.id }}</code>. Sorted by severity of classification.</p>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="legend">
+    {% for k in CLASS_ORDER if k in counts %}
+      <span><span class="dot" style="background:{{ CLASS_COLOR[k] }}"></span>{{ k }} ({{ counts[k] }})</span>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>Classification</th><th>Title</th><th>Domain</th><th>CWE</th><th>Severity</th><th>Location</th><th>Reproduced</th></tr>
+    </thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td><span class="badge" style="background:{{ CLASS_COLOR.get(f.classification,'#57606a') }}">{{ f.classification }}</span></td>
+        <td><a href="{{ url_for('finding_page', fid=f.id) }}">{{ f.title }}</a></td>
+        <td class="mono">{{ f.domain }}</td>
+        <td class="mono">{{ f.cwe or '-' }}</td>
+        <td>{{ f.severity or 'unrated' }}</td>
+        <td class="mono">{{ f.location or '-' }}</td>
+        <td>{% if f.reproduced %}<span class="repro-yes">yes</span>{% else %}<span class="repro-no">no</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

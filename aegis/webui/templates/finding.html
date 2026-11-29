@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ f.title }} · Aegis Research AI{% endblock %}
+{% block body %}
+<p class="sub"><a href="{{ url_for('findings_page') }}">← All findings</a></p>
+<h1 class="page">{{ f.title }}</h1>
+<p class="sub">
+  <span class="badge" style="background:{{ CLASS_COLOR.get(f.classification,'#57606a') }}">{{ f.classification }}</span>
+  &nbsp;<code>{{ f.id }}</code>
+</p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Details</h2>
+    <div class="kv">
+      <div class="k">Domain</div><div>{{ f.domain }}</div>
+      <div class="k">CWE</div><div class="mono">{{ f.cwe or '-' }}</div>
+      <div class="k">Severity</div><div>{{ f.severity or 'unrated (evidence-based)' }}</div>
+      <div class="k">Location</div><div class="mono">{{ f.location or '-' }}</div>
+      <div class="k">Reproduced</div>
+      <div>{% if f.reproduced %}<span class="repro-yes">yes — dynamic reproduction</span>{% else %}<span class="repro-no">no</span>{% endif %}</div>
+      <div class="k">Created</div><div>{{ fmt_time(f.created) }}</div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Impact &amp; remediation</h2>
+    <div class="kv">
+      <div class="k">Impact</div><div>{{ f.impact or 'not demonstrated' }}</div>
+      <div class="k">Remediation</div><div>{{ f.remediation or '-' }}</div>
+    </div>
+    {% if f.classification == 'POTENTIAL' and f.reproduced %}
+    <p class="mt pill">ℹ️ Reproduced (e.g. a sanitizer crash) but kept <b>POTENTIAL</b>: a crash alone does
+    not establish exploitability. CONFIRMED additionally requires separate impact evidence.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Attached evidence ({{ evidence|length }})</h2>
+  {% if evidence %}
+    {% for e in evidence %}
+    <div class="evidence">
+      <div class="head">
+        <span class="badge soft">{{ e.kind }}</span>
+        <span>{{ e.summary }}</span>
+        <span class="pill" style="margin-left:auto">{{ fmt_time(e.created) }}</span>
+      </div>
+      {% if e.data %}<pre>{{ e.data }}</pre>{% endif %}
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No evidence attached.</p>
+  {% endif %}
+</div>
+{% endblock %}

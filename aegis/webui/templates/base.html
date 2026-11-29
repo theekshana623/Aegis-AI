@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Aegis Research AI{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">Æ</span> Aegis Research AI</div>
+    <nav class="main">
+      <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint=='dashboard' }}">Dashboard</a>
+      <a href="{{ url_for('findings_page') }}" class="{{ 'active' if request.endpoint=='findings_page' }}">Findings</a>
+      <a href="{{ url_for('report_page') }}" class="{{ 'active' if request.endpoint=='report_page' }}">Report</a>
+      <a href="{{ url_for('about_page') }}" class="{{ 'active' if request.endpoint=='about_page' }}">About</a>
+    </nav>
+  </header>
+  <div class="wrap">
+    <div class="banner">
+      <span>🛡️</span>
+      <div><b>Evidence-driven &amp; authorization-gated.</b> Active testing is refused unless the
+      target is authorized, in-scope and operator-approved. A finding is <b>CONFIRMED</b> only with
+      reproduction evidence. No fabricated findings.</div>
+    </div>
+    {% block body %}{% endblock %}
+  </div>
+  <footer>
+    Aegis Research AI · read-only dashboard over the engine's SQLite store · © {{ year }}
+  </footer>
+</body>
+</html>

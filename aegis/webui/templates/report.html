@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Report · Aegis Research AI{% endblock %}
+{% block body %}
+<h1 class="page">Generated Report</h1>
+<p class="sub">The same Markdown report produced by <code>python3 -m aegis.cli report</code>, rendered for the web.</p>
+<div class="report">
+  {{ report_html|safe }}
+</div>
+{% endblock %}

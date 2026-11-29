@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Aegis Research AI{% endblock %}
+{% block body %}
+<h1 class="page">Research Dashboard</h1>
+<p class="sub">Session <code>{{ session.id }}</code> · <b>{{ session.name }}</b> · created {{ fmt_time(session.created) }}</p>
+
+<div class="grid cols-4">
+  <div class="card stat">
+    <div class="n">{{ total }}</div>
+    <div class="l">Total findings</div>
+    <div class="bar" style="background:var(--accent)"></div>
+  </div>
+  <div class="card stat">
+    <div class="n" style="color:{{ CLASS_COLOR['CONFIRMED'] }}">{{ counts.get('CONFIRMED', 0) }}</div>
+    <div class="l">Confirmed</div>
+    <div class="bar" style="background:{{ CLASS_COLOR['CONFIRMED'] }}"></div>
+  </div>
+  <div class="card stat">
+    <div class="n" style="color:{{ CLASS_COLOR['POTENTIAL'] }}">{{ counts.get('POTENTIAL', 0) }}</div>
+    <div class="l">Potential</div>
+    <div class="bar" style="background:{{ CLASS_COLOR['POTENTIAL'] }}"></div>
+  </div>
+  <div class="card stat">
+    <div class="n">{{ targets|length }}</div>
+    <div class="l">Targets</div>
+    <div class="bar" style="background:var(--accent2)"></div>
+  </div>
+</div>
+
+<div class="grid cols-2 mt">
+  <div class="card">
+    <h2>Classification breakdown</h2>
+    {% if counts %}
+    <table>
+      <tbody>
+      {% for k in CLASS_ORDER if k in counts %}
+        <tr>
+          <td><span class="dot" style="background:{{ CLASS_COLOR[k] }}"></span>{{ k }}</td>
+          <td class="mono">{{ counts[k] }}</td>
+          <td style="width:55%">
+            <div class="bar" style="background:{{ CLASS_COLOR[k] }};height:8px;width:{{ (counts[k]/total*100)|round(0,'floor') }}%"></div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">No findings recorded.</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Authorized targets</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Domain</th><th>Scope / commit</th><th>Auth</th></tr></thead>
+      <tbody>
+      {% for t in targets %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td><span class="badge soft">{{ t.domain }}</span></td>
+          <td class="mono">{% if t.scope %}{{ t.scope|join(', ') }}{% elif t.commit_sha %}@{{ t.commit_sha }}{% else %}-{% endif %}</td>
+          <td>{% if t.authorized %}<span class="badge" style="background:var(--ok)">authorized</span>{% else %}<span class="badge soft">no</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Workflow phases</h2>
+  <div class="flow">
+    {% for step in workflow %}<span class="step on">{{ step }}</span>{% endfor %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Recent findings</h2>
+  <table>
+    <thead><tr><th>Class</th><th>Title</th><th>Domain</th><th>CWE</th><th>Location</th><th>Repro</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td><span class="badge" style="background:{{ CLASS_COLOR.get(f.classification,'#57606a') }}">{{ f.classification }}</span></td>
+        <td><a href="{{ url_for('finding_page', fid=f.id) }}">{{ f.title }}</a></td>
+        <td class="mono">{{ f.domain }}</td>
+        <td class="mono">{{ f.cwe or '-' }}</td>
+        <td class="mono">{{ f.location or '-' }}</td>
+        <td>{% if f.reproduced %}<span class="repro-yes">yes</span>{% else %}<span class="repro-no">no</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="mt"><a href="{{ url_for('findings_page') }}">View all findings →</a></p>
+</div>
+{% endblock %}

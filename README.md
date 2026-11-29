@@ -2,8 +2,9 @@
 
 ![Domains](https://img.shields.io/badge/domains-web%20%7C%20embedded-1f6feb)
 ![Engine](https://img.shields.io/badge/engine-evidence--driven-8957e5)
-![Tests](https://img.shields.io/badge/tests-25%2F25%20passing-2da44e)
+![Tests](https://img.shields.io/badge/tests-31%2F31%20passing-2da44e)
 ![Analysis](https://img.shields.io/badge/embedded-Clang%20AST%20%2B%20libFuzzer-8957e5)
+![Dashboard](https://img.shields.io/badge/dashboard-Flask%20(read--only)-1f6feb)
 ![Safety](https://img.shields.io/badge/active%20testing-authorization%20gated-d1242f)
 
 A modular, **evidence-driven** security-research platform with two domains sharing one
@@ -29,7 +30,7 @@ severity is never auto-escalated, and active actions pass the `Authorizer`.
 ## Quickstart
 ```bash
 pip install -r requirements.txt          # stdlib-only core; pyyaml/requests/pytest optional
-python3 -m pytest tests/ -q              # 25 passing
+python3 -m pytest tests/ -q              # 31 passing
 python3 examples/demo_workflow.py        # end-to-end authorized demo (no network)
 
 # Web — passive (no network):
@@ -42,6 +43,49 @@ python3 -m aegis.cli embedded --src /path/to/openblt --bin firmware.elf
 python3 -m aegis.cli report --format md
 ```
 
+## Web dashboard (read-only)
+A Flask UI renders the engine's SQLite store — sessions, targets, findings, attached
+evidence and the generated report. It is **read-only** (opens the DB with `mode=ro`) and
+performs **no** analysis of its own; all research is still done by the CLI/engine.
+
+```bash
+pip install -r requirements-web.txt
+python3 scripts/seed_dashboard_db.py        # run the REAL engine -> instance/aegis.db
+python3 -m aegis.webui                       # http://127.0.0.1:8000  (dev server)
+# production server (same entrypoint the deploys use):
+gunicorn -b 0.0.0.0:8000 -w 2 "aegis.webui.app:create_app()"
+```
+
+### Screenshots
+Genuine captures of the running dashboard (Chrome via Playwright, full-page). The data is
+produced by the real engine — one CONFIRMED finding (reproduced **and** impact-demonstrated)
+and nine POTENTIAL signals.
+
+| Dashboard | Findings |
+|---|---|
+| [![Dashboard](docs/screenshots/01-dashboard.png)](docs/screenshots/01-dashboard.png) | [![Findings](docs/screenshots/02-findings.png)](docs/screenshots/02-findings.png) |
+
+| Finding detail (evidence) | Generated report |
+|---|---|
+| [![Finding detail](docs/screenshots/03-finding-detail.png)](docs/screenshots/03-finding-detail.png) | [![Report](docs/screenshots/04-report.png)](docs/screenshots/04-report.png) |
+
+| About / integrity model |
+|---|
+| [![About](docs/screenshots/05-about.png)](docs/screenshots/05-about.png) |
+
+## Deploying the dashboard
+The app serves as a standard WSGI service. Deployment artifacts are included:
+
+- **`Dockerfile`** — builds a self-contained image; its `CMD` seeds a real session then runs
+  gunicorn. `docker build -t aegis-research-ai . && docker run -p 8000:8000 aegis-research-ai`
+- **`render.yaml`** — Render.com blueprint (free web service, health check at `/healthz`).
+- **`Procfile`** — Heroku/Railway-style process declaration.
+
+All three use the same start command: seed `instance/aegis.db`, then
+`gunicorn … "aegis.webui.app:create_app()"`. The gunicorn entrypoint is verified locally
+(all routes return `200`). A **public** live URL requires a hosting account — push this repo
+to GitHub and point Render/Railway/Fly at it (the blueprint does the rest).
+
 ## Architecture
 ```
 aegis/
@@ -50,9 +94,11 @@ aegis/
   web/       passive.py (JS endpoints, CORS, JWT, headers — no network)
              integrations.py (semgrep passive · nuclei gated-active) · module.py
   embedded/  cparse.py (C functions/call-graph/memory-safety heuristics)
-             elf.py (ELF header + sections) · module.py
+             clang_ast.py (Clang AST) · fuzz.py (libFuzzer) · elf.py · module.py
+  webui/     app.py (Flask, read-only) · data.py (SQLite mode=ro) · templates/ · static/
   cli.py
-config/example.yaml   tests/   examples/demo_workflow.py
+config/example.yaml   scripts/seed_dashboard_db.py   tests/   examples/demo_workflow.py
+Dockerfile   Procfile   render.yaml   requirements-web.txt
 ```
 
 ## What runs here (honest tool status)
