@@ -33,6 +33,7 @@ _DIVZERO_RE = re.compile(r"[/%]\s*([A-Za-z_]\w*)")   # division by a variable (n
 class CFunction:
     name: str
     line: int
+    params: list = field(default_factory=list)   # [(type, name), ...] when available (AST)
 
 
 @dataclass
@@ -56,8 +57,21 @@ def _line_of(text: str, idx: int) -> int:
     return text.count("\n", 0, idx) + 1
 
 
+_COMMENT_OR_STRING = re.compile(
+    r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.DOTALL)
+
+
+def _blank_comments_strings(text: str) -> str:
+    """Replace comments and string/char literals with same-length whitespace so
+    heuristics never match inside them, while preserving byte offsets and lines."""
+    def repl(m: "re.Match") -> str:
+        return "".join("\n" if ch == "\n" else " " for ch in m.group(0))
+    return _COMMENT_OR_STRING.sub(repl, text)
+
+
 def analyze_c_source(path: str) -> CAnalysis:
-    text = open(path, "r", errors="replace").read()
+    raw = open(path, "r", errors="replace").read()
+    text = _blank_comments_strings(raw)   # scan code only, not comments/strings
     a = CAnalysis(file=path)
 
     # Functions + their byte ranges (for call-graph attribution)
@@ -93,12 +107,7 @@ def analyze_c_source(path: str) -> CAnalysis:
             snip = text[m.start():m.start() + 80].splitlines()[0]
             a.findings.append(CFinding(cwe, note, path, ln, snip.strip()))
 
-    # Division-by-variable (potential div-by-zero if divisor is attacker-influenced)
-    for m in _DIVZERO_RE.finditer(text):
-        if m.group(1).isdigit():
-            continue
-        ln = _line_of(text, m.start())
-        snip = text[max(0, m.start() - 20):m.start() + 40].splitlines()[-1]
-        a.findings.append(CFinding("CWE-369", f"division by '{m.group(1)}' — ensure non-zero",
-                                   path, ln, snip.strip()))
+    # NOTE: division-by-zero detection is intentionally NOT done by the regex engine
+    # (too noisy — `//`, `/=`, URLs). Precise division detection is AST-only
+    # (clang_ast BinaryOperator opcode '/'), avoiding the false-positive flood.
     return a

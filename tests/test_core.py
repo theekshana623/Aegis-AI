@@ -20,11 +20,24 @@ def test_confirmed_requires_reproduction_evidence():
     assert f.classification == Classification.POTENTIAL
 
 
-def test_confirm_promotes_with_repro():
+def test_crash_alone_is_not_confirmed():
+    """ASan crash alone => reproduced but POTENTIAL (exploitability not shown)."""
     eng = _eng()
     f = Finding("y", Domain.EMBEDDED, classification=Classification.POTENTIAL)
-    eng.confirm(f, Evidence("asan", "heap-buffer-overflow trace"), impact="OOB write demonstrated")
-    assert f.classification == Classification.CONFIRMED and f.reproduced
+    eng.confirm(f, Evidence("asan", "stack-buffer-overflow trace"), impact="crash")
+    assert f.reproduced is True
+    assert f.classification == Classification.POTENTIAL   # NOT confirmed on a crash alone
+    assert f.impact_demonstrated is False
+
+
+def test_confirm_promotes_with_dynamic_and_impact():
+    eng = _eng()
+    f = Finding("y", Domain.EMBEDDED, classification=Classification.POTENTIAL)
+    eng.confirm(f, Evidence("asan", "overflow trace"),
+                impact="RIP control via overwritten return address",
+                impact_evidence=Evidence("poc-impact", "demonstrated control-flow hijack in lab"))
+    assert f.classification == Classification.CONFIRMED
+    assert f.reproduced and f.impact_demonstrated
 
 
 def test_confirm_rejects_nonrepro_evidence():

@@ -51,13 +51,24 @@ def main():
         'void f(char*in,unsigned n){char b[8];memcpy(b,in,n);int x=1/n;(void)x;}')
     print("  c-static:", emb.analyze_source_tree(etid, src))
 
-    print("== CONFIRM one finding (requires reproduction evidence) ==")
+    print("== DYNAMIC reproduction vs. CONFIRMED (integrity rule) ==")
     eng.set_phase(Phase.DYNAMIC)
-    f = Finding("UART frame memcpy OOB (lab target)", Domain.EMBEDDED,
-                cwe="CWE-120", location="proto.c:1", target_id=etid,
-                remediation="bound n to sizeof(b)")
-    eng.confirm(f, Evidence("asan", "AddressSanitizer: stack-buffer-overflow WRITE in f()"),
-                impact="8-byte stack buffer overflow with attacker-controlled n (lab)")
+    # A reproduced crash => reproduced=True but stays POTENTIAL (exploitability not shown).
+    f1 = Finding("UART frame memcpy OOB (lab fixture)", Domain.EMBEDDED,
+                 cwe="CWE-120", location="proto.c:1", target_id=etid,
+                 remediation="bound n to sizeof(buf)")
+    eng.confirm(f1, Evidence("asan", "AddressSanitizer: stack-buffer-overflow WRITE"),
+                impact="crash reproduced")
+    print(f"  memcpy OOB -> reproduced={f1.reproduced}, class={f1.classification.value} "
+          "(crash alone != exploitable)")
+    # Only with separate IMPACT evidence does it become CONFIRMED.
+    f2 = Finding("UART frame memcpy OOB -> control-flow (lab fixture)", Domain.EMBEDDED,
+                 cwe="CWE-120", location="proto.c:1", target_id=etid)
+    eng.set_phase(Phase.IMPACT)
+    eng.confirm(f2, Evidence("asan", "stack-buffer-overflow WRITE"),
+                impact="return address overwritten; control-flow hijack (lab)",
+                impact_evidence=Evidence("poc-impact", "demonstrated PC control in isolated lab build"))
+    print(f"  with impact evidence -> class={f2.classification.value}")
 
     eng.set_phase(Phase.REPORTING)
     print("\n" + report_mod.to_markdown(eng))

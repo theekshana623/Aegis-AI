@@ -32,8 +32,16 @@ def test_c_memory_safety_signals():
     p = tempfile.mktemp(suffix=".c"); open(p, "w").write(_SAMPLE_C)
     a = cparse.analyze_c_source(p)
     cwes = {f.cwe for f in a.findings}
-    assert "CWE-120" in cwes       # strcpy/memcpy
-    assert "CWE-369" in cwes       # division by variable
+    assert "CWE-120" in cwes       # strcpy/memcpy sinks (regex engine)
+    # division-by-zero is AST-only (regex engine is intentionally quiet to avoid FP flood)
+
+
+def test_regex_ignores_comments_and_strings():
+    # sinks inside comments/strings must NOT be flagged (false-positive guard)
+    p = tempfile.mktemp(suffix=".c")
+    open(p, "w").write('void f(){ // strcpy(a,b) in a comment\n const char*s="strcpy(x,y)"; (void)s; }\n')
+    a = cparse.analyze_c_source(p)
+    assert not any(f.cwe == "CWE-120" for f in a.findings)
 
 
 def test_elf_header_parse():

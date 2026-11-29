@@ -93,7 +93,8 @@ class Finding:
     location: str = ""
     impact: str = ""                     # demonstrated impact only
     remediation: str = ""
-    reproduced: bool = False
+    reproduced: bool = False             # dynamic reproduction (e.g. a crash) exists
+    impact_demonstrated: bool = False    # SEPARATE: real security impact shown (not just a crash)
     evidence_ids: list[str] = field(default_factory=list)
     id: str = field(default_factory=_id)
     created: float = field(default_factory=time.time)
