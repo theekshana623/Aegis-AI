@@ -17,26 +17,36 @@ import re
 import urllib.request
 
 from .assistant import Assistant
+from .faq import answer_faq
 from ..cve.scanner import parse_and_scan, CveHit
 from ..cve.osv import OsvClient
 from ..cve.nvd import NvdClient
+from ..cve.kev import KevCatalog
 
 _SYSTEM = (
-    "You are Aegis, a security-research assistant. You help analyze code, firmware and web "
-    "targets, look up known CVEs, and explain findings. Rules you must follow: never claim a "
-    "vulnerability is CONFIRMED (only reproduction + demonstrated impact does that); never invent "
-    "CVEs, CVSS scores, PoCs or results; use the provided tools for real data and cite it; for "
-    "scanning/uploading a target, direct the user to the gated forms rather than acting yourself.")
+    "You are Aegis, an AI assistant for cybersecurity professionals — penetration testers, "
+    "vulnerability researchers, reverse engineers and security engineers. You converse normally "
+    "about security and general technical topics, explain code and vulnerabilities, help with "
+    "pentesting / reverse engineering / exploit development / application & firmware security, "
+    "and give step-by-step research guidance. You can also call tools for real CVE data and the "
+    "user's findings. Hard rules: never claim a vulnerability is CONFIRMED (only reproduction + "
+    "demonstrated impact does that); never invent CVEs, CVSS scores, PoCs, results or vendor "
+    "acknowledgements; distinguish facts/evidence from hypotheses; cite tool data; for scanning "
+    "or uploading a target, direct the user to the gated forms rather than acting yourself; give "
+    "offensive-security help only for authorized testing and research.")
 
 
 class ChatContext:
     """Per-request access the tools need (user-scoped, read-only helpers)."""
-    def __init__(self, repo, store, user_session_ids, osv=None, nvd=None):
+    def __init__(self, repo, store, user_session_ids, osv=None, nvd=None, kev=None):
         self.repo = repo
         self.store = store
         self.session_ids = user_session_ids
-        self.osv = osv or OsvClient()
-        self.nvd = nvd or NvdClient()
+        from ..cve.cache import CveCache
+        cache = CveCache(getattr(store, "path", "instance/aegis.db")) if store else None
+        self.osv = osv or OsvClient(cache=cache)
+        self.nvd = nvd or NvdClient(cache=cache)
+        self.kev = kev if kev is not None else KevCatalog(cache=cache)
         self.assistant = Assistant()
 
 
@@ -44,20 +54,30 @@ class ChatContext:
 def _card_from_hit(h: CveHit) -> dict:
     return {"type": "cve", "cve": h.cve or h.advisory_id, "severity": h.severity,
             "component": h.component, "summary": h.summary, "fixed": h.fixed,
-            "source": h.source, "candidate": h.candidate}
+            "source": h.source, "candidate": h.candidate, "kev": h.kev}
 
 
 def tool_cve_lookup(ctx: ChatContext, query: str) -> dict:
     query = (query or "").strip()
     m = re.search(r"CVE-\d{4}-\d{4,7}", query, re.I)
     if m:
-        c = ctx.nvd.by_id(m.group(0).upper())
+        cid = m.group(0).upper()
+        c = ctx.nvd.by_id(cid)
+        kev = ctx.kev.is_known_exploited(cid)
         if not c:
-            return {"text": f"No NVD record found for {m.group(0).upper()} (or the lookup failed).",
-                    "cards": []}
+            if kev:
+                e = ctx.kev.entry(cid)
+                return {"text": f"{cid} is in the **CISA KEV** catalog (actively exploited) — "
+                        f"{e.vendor} {e.product}. NVD details lookup failed.",
+                        "cards": [{"type": "cve", "cve": cid, "severity": "known-exploited",
+                                   "component": f"{e.vendor} {e.product}", "summary": e.name,
+                                   "fixed": [], "source": "CISA KEV", "candidate": False,
+                                   "kev": True}]}
+            return {"text": f"No NVD record found for {cid} (or the lookup failed).", "cards": []}
         card = {"type": "cve", "cve": c.cve, "severity": c.severity, "component": "",
-                "summary": c.summary, "fixed": [], "source": "NVD", "candidate": False}
-        return {"text": f"{c.cve} — {c.severity.upper()} (CVSS {c.cvss})", "cards": [card]}
+                "summary": c.summary, "fixed": [], "source": "NVD", "candidate": False, "kev": kev}
+        tag = " · ⚠ actively exploited (CISA KEV)" if kev else ""
+        return {"text": f"{c.cve} — {c.severity.upper()} (CVSS {c.cvss}){tag}", "cards": [card]}
     # treat as "name version" -> OSV
     parts = query.split()
     if len(parts) >= 2:
@@ -76,17 +96,52 @@ def tool_cve_lookup(ctx: ChatContext, query: str) -> dict:
 
 
 def tool_scan_dependencies(ctx: ChatContext, text: str) -> dict:
-    comps, hits = parse_and_scan(text, "requirements.txt", osv=ctx.osv)
+    from ..cve.scanner import scan_components, coverage
+    from ..cve import manifests
+    comps = manifests.parse(text, "requirements.txt")
     if not comps:
         return {"text": "I couldn't parse any pinned components. Paste a lockfile/manifest "
                         "(requirements.txt, package-lock.json, Cargo.lock, go.mod, SBOM …).",
                 "cards": []}
+    hits = scan_components(comps, osv=ctx.osv, kev=ctx.kev)
+    cov = coverage(comps, hits)
     cards = [_card_from_hit(h) for h in hits]
     sev_order = {"critical": 0, "high": 1, "moderate": 2, "medium": 2, "low": 3}
-    cards.sort(key=lambda c: sev_order.get(c["severity"], 4))
-    summary = (f"Scanned {len(comps)} component(s) → {len(hits)} known CVE(s). "
-               "For a saved, tracked scan use the Dependency scan form.")
+    cards.sort(key=lambda c: (0 if c.get("kev") else 1, sev_order.get(c["severity"], 4)))
+    kevn = cov["kev_flagged"]
+    summary = (f"Scanned {cov['components_detected']} component(s) → {len(hits)} known CVE(s)"
+               + (f", **{kevn} actively exploited (CISA KEV)**" if kevn else "")
+               + f". {cov['components_with_cves']} component(s) had advisories. "
+               "A clean result isn't proof of safety. For a saved, tracked scan use the "
+               "Dependency scan form.")
     return {"text": summary, "cards": cards[:25]}
+
+
+def tool_explain_code(ctx: ChatContext, snippet: str) -> dict:
+    """Heuristic (no-key) code review: flag dangerous patterns. LLM mode adds depth."""
+    import re as _re
+    flags = []
+    patterns = [
+        (r"\b(strcpy|strcat|sprintf|gets|scanf)\s*\(", "unbounded C string op (CWE-120/242)"),
+        (r"\bsystem\s*\(|\bpopen\s*\(|os\.system|subprocess\.(call|Popen).*shell=True",
+         "possible command injection (CWE-78)"),
+        (r"eval\s*\(|exec\s*\(", "dynamic eval/exec (CWE-95)"),
+        (r"(SELECT|INSERT|UPDATE|DELETE).{0,40}(\+|%s|%d|f[\"']|\$\{)", "possible SQL injection (CWE-89)"),
+        (r"pickle\.loads|yaml\.load\s*\(|marshal\.loads", "unsafe deserialization (CWE-502)"),
+        (r"md5|sha1\b", "weak hash (CWE-327)"),
+        (r"verify\s*=\s*False|CERT_NONE|InsecureRequestWarning", "TLS verification disabled (CWE-295)"),
+    ]
+    for rx, note in patterns:
+        if _re.search(rx, snippet, _re.I):
+            flags.append(note)
+    if flags:
+        body = "Static patterns I can see (verify in context — these are hypotheses):\n" + \
+               "\n".join(f"- {f}" for f in dict.fromkeys(flags))
+    else:
+        body = ("No obvious dangerous patterns in this snippet (heuristic only — absence is not "
+                "proof of safety). For deeper analysis, upload the file as a source job or set an "
+                "LLM key for a full review.")
+    return {"text": body, "cards": []}
 
 
 def tool_list_findings(ctx: ChatContext) -> dict:
@@ -125,6 +180,7 @@ def tool_guide(ctx: ChatContext, kind: str) -> dict:
 _TOOLS = {
     "cve_lookup": (tool_cve_lookup, "query"),
     "scan_dependencies": (tool_scan_dependencies, "text"),
+    "explain_code": (tool_explain_code, "snippet"),
     "list_findings": (tool_list_findings, None),
     "explain_finding": (tool_explain_finding, "finding_id"),
     "guide_start_job": (tool_guide, "kind"),
@@ -135,8 +191,11 @@ _ANTHROPIC_TOOLS = [
      "version (e.g. 'lodash 4.17.4').", "input_schema": {"type": "object",
      "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "scan_dependencies", "description": "Scan pasted manifest/lockfile text for known "
-     "CVEs via OSV.", "input_schema": {"type": "object",
+     "CVEs via OSV (flags CISA-KEV actively-exploited).", "input_schema": {"type": "object",
      "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "explain_code", "description": "Heuristic review of a pasted code snippet for "
+     "dangerous patterns.", "input_schema": {"type": "object",
+     "properties": {"snippet": {"type": "string"}}, "required": ["snippet"]}},
     {"name": "list_findings", "description": "Summarize the user's current findings.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "explain_finding", "description": "Explain a finding by id (investigative only).",
@@ -178,11 +237,29 @@ def _route_rule_based(ctx: ChatContext, message: str) -> dict:
     if any(k in low for k in ("look up", "lookup", "vuln", "cve for")):
         q = re.sub(r"(look ?up|lookup|cve for|vulns? (for|in)?)", "", low).strip()
         return {**tool_cve_lookup(ctx, q or m), "mode": "rule-based", "tool": "cve_lookup"}
+    # pasted code -> heuristic review
+    if _looks_like_code(m):
+        return {**tool_explain_code(ctx, m), "mode": "rule-based", "tool": "explain_code"}
+    # general cybersecurity question -> curated FAQ (honest about LLM-key limits)
+    faq = answer_faq(m)
+    if faq:
+        return {"text": faq, "cards": [], "mode": "rule-based", "tool": "faq"}
     # default help
-    return {"text": "I can look up CVEs (`CVE-2021-44228` or `lodash 4.17.4`), scan a pasted "
-                    "manifest for known CVEs, summarize your findings, or point you to the "
-                    "firmware/source/web/dependency forms. What would you like?",
+    return {"text": "I can look up CVEs (`CVE-2021-44228` or `lodash 4.17.4`, with CISA-KEV "
+                    "flags), scan a pasted manifest for known CVEs, review a pasted code "
+                    "snippet, summarize your findings, or point you to the firmware/source/web/"
+                    "dependency forms.\n\n_For open-ended conversation, set `AEGIS_LLM_API_KEY` "
+                    "on the server — without it I run deterministic tools + a short security FAQ._",
             "cards": [], "mode": "rule-based", "tool": None}
+
+
+def _looks_like_code(m: str) -> bool:
+    if "\n" not in m and len(m) < 40:
+        return False
+    signals = ("();", "{", "def ", "function ", "import ", "#include", "=>", "SELECT ",
+               "strcpy", "system(", "public ", "void ", "const ", "var ", "os.")
+    hits = sum(1 for s in signals if s in m)
+    return hits >= 2
 
 
 # ------------------------------------------------------------------------ LLM mode
@@ -231,3 +308,69 @@ def respond(ctx: ChatContext, history: list[dict]) -> dict:
     # fallback: rule-based on the last user message
     last = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
     return _route_rule_based(ctx, last)
+
+
+# ------------------------------------------------------------------- streaming (SSE)
+_TOOL_HINTS = ("cve-", "requirements", "package-lock", "cargo.lock", "go.mod", "==",
+               "scan", "finding", "lookup", "look up")
+
+
+def _looks_like_tool_query(msg: str) -> bool:
+    low = msg.lower()
+    return bool(re.search(r"cve-\d", low)) or any(h in low for h in _TOOL_HINTS) or "\n" in msg
+
+
+def stream_respond(ctx: ChatContext, history: list[dict]):
+    """Generator yielding ('delta', text) chunks then ('done', {cards, mode}).
+
+    Real token streaming on the LLM conversational path; for tool queries or no-key, the
+    full (real) answer is computed then replayed word-by-word for a typing feel.
+    """
+    api_key = os.environ.get("AEGIS_LLM_API_KEY")
+    last = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
+    if api_key and not _looks_like_tool_query(last):
+        streamed = False
+        acc = []
+        try:
+            for delta in _stream_llm(history, api_key):
+                streamed = True
+                acc.append(delta)
+                yield ("delta", delta)
+        except Exception:  # noqa: BLE001
+            streamed = False
+        if streamed:
+            yield ("done", {"cards": [], "mode": "llm", "text": "".join(acc)})
+            return
+    # fallback / tool path: compute then replay
+    res = respond(ctx, history)
+    for word in re.findall(r"\S+\s*", res.get("text", "")):
+        yield ("delta", word)
+    yield ("done", {"cards": res.get("cards", []), "mode": res.get("mode", "rule-based"),
+                    "text": res.get("text", "")})
+
+
+def _stream_llm(history: list[dict], api_key: str):
+    """Yield text deltas from the Anthropic streaming Messages API."""
+    import json as _json
+    import requests
+    base = (os.environ.get("AEGIS_LLM_BASE_URL") or "https://api.anthropic.com").rstrip("/")
+    model = os.environ.get("AEGIS_LLM_MODEL", "claude-sonnet-5")
+    messages = [{"role": h["role"], "content": h["content"]} for h in history]
+    with requests.post(f"{base}/v1/messages", stream=True, timeout=60,
+                       headers={"content-type": "application/json", "x-api-key": api_key,
+                                "anthropic-version": "2023-06-01"},
+                       json={"model": model, "max_tokens": 1024, "system": _SYSTEM,
+                             "stream": True, "messages": messages}) as r:
+        if r.status_code != 200:
+            raise RuntimeError(f"stream status {r.status_code}")
+        for line in r.iter_lines():
+            if not line or not line.startswith(b"data:"):
+                continue
+            try:
+                evt = _json.loads(line[5:].strip())
+            except ValueError:
+                continue
+            if evt.get("type") == "content_block_delta":
+                piece = evt.get("delta", {}).get("text", "")
+                if piece:
+                    yield piece

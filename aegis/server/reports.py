@@ -18,10 +18,17 @@ def _rows(repo, sid):
     return sess, counts, findings
 
 
+def _kev_count(findings) -> int:
+    return sum(1 for f in findings if "[KEV]" in (f.get("title") or ""))
+
+
 def to_markdown(repo, sid: str) -> str:
     sess, counts, findings = _rows(repo, sid)
-    lines = [f"# Aegis Research Report — {sess['name']}", "", f"Session `{sid}`", "",
-             "## Finding counts", ""]
+    kev = _kev_count(findings)
+    lines = [f"# Aegis Research Report — {sess['name']}", "", f"Session `{sid}`", ""]
+    if kev:
+        lines += [f"> ⚠ **{kev} finding(s) are actively exploited (CISA KEV)** — prioritize these.", ""]
+    lines += ["## Finding counts", ""]
     if counts:
         for k in CLASS_ORDER:
             if k in counts:

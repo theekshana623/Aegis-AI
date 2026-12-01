@@ -58,8 +58,11 @@ def cve_list():
                 or f["classification"] == "KNOWN"
             if is_cve:
                 f["_sid"] = sid
-                f["_cve"] = (_CVE_RE.search(f["title"]) or [None])[0] if _CVE_RE.search(f["title"]) else None
+                m = _CVE_RE.search(f["title"])
+                f["_cve"] = m.group(0) if m else None
+                f["_kev"] = "[KEV]" in f["title"]
                 items.append(f)
     sev_order = {"critical": 0, "high": 1, "moderate": 2, "medium": 2, "low": 3, "info": 4}
-    items.sort(key=lambda f: sev_order.get((f["severity"] or "").lower(), 5))
+    # KEV (actively exploited) first, then by severity
+    items.sort(key=lambda f: (0 if f["_kev"] else 1, sev_order.get((f["severity"] or "").lower(), 5)))
     return render_template("cves.html", cves=items)

@@ -96,18 +96,47 @@ def seed(db_path: str) -> str:
                         "Access-Control-Allow-Credentials": "true", "server": "nginx"}})
     _run_job(store, db_path, uid, "web", "https://app.authorized-lab.test", web_runner)
 
-    # dependency CVE scan (real OSV lookups — needs internet; skips gracefully offline)
+    # dependency CVE scan (real OSV + CISA KEV — needs internet; skips gracefully offline)
     reqs = "urllib3==1.26.4\nrequests==2.19.1\nflask==2.0.0\n"
+    # a Maven pom pinning log4j-core 2.14.1 -> OSV returns CVE-2021-44228 (Log4Shell, in CISA KEV)
+    pom = ("<project><dependencies><dependency>"
+           "<groupId>org.apache.logging.log4j</groupId>"
+           "<artifactId>log4j-core</artifactId><version>2.14.1</version>"
+           "</dependency></dependencies></project>")
 
     def sca_runner(ctx, eng):
         from aegis.server.orchestrator import run_sca_job
-        tid = eng.add_target(Target("requirements.txt", Domain.EMBEDDED, authorized=True,
+        tid = eng.add_target(Target("requirements.txt +pom.xml", Domain.EMBEDDED, authorized=True,
                                     notes="dependencies"))
-        run_sca_job(ctx, tid, [("requirements.txt", reqs)])
+        run_sca_job(ctx, tid, [("requirements.txt", reqs), ("pom.xml", pom)])
     try:
-        _run_job(store, db_path, uid, "sca", "requirements.txt", sca_runner, filename="requirements.txt")
+        _run_job(store, db_path, uid, "sca", "requirements.txt +pom.xml", sca_runner,
+                 filename="requirements.txt")
     except Exception as e:  # noqa: BLE001
         print(f"(sca seed skipped: {e})")
+
+    # firmware container (gzip tar with an ELF + manifest + version string) -> binwalk extraction
+    try:
+        import tarfile
+        payload = tempfile.mkdtemp()
+        open(os.path.join(payload, "version.txt"), "w").write("OpenSSL 1.0.1f 12 Mar 2014\n")
+        open(os.path.join(payload, "requirements.txt"), "w").write("urllib3==1.26.4\n")
+        if os.path.exists(elf):
+            import shutil as _sh
+            _sh.copy(elf, os.path.join(payload, "app.elf"))
+        blob = tempfile.mktemp(suffix=".bin")
+        with tarfile.open(blob, "w:gz") as t:
+            t.add(payload, arcname=".")
+        sha2 = uploads.sha256_file(blob)
+
+        def fw2_runner(ctx, eng):
+            tid = eng.add_target(Target("router-firmware.bin", Domain.EMBEDDED, authorized=True,
+                                        notes="upload"))
+            run_firmware_job(ctx, tid, blob, "router-firmware.bin")
+        _run_job(store, db_path, uid, "firmware", "router-firmware.bin", fw2_runner,
+                 filename="router-firmware.bin", sha256=sha2)
+    except Exception as e:  # noqa: BLE001
+        print(f"(firmware-container seed skipped: {e})")
 
     # seed a chat conversation with a real CVE lookup answer
     try:

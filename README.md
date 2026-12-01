@@ -2,9 +2,9 @@
 
 ![Domains](https://img.shields.io/badge/domains-web%20%7C%20embedded-1f6feb)
 ![Engine](https://img.shields.io/badge/engine-evidence--driven-8957e5)
-![Tests](https://img.shields.io/badge/tests-84%2F84%20passing-2da44e)
-![Analysis](https://img.shields.io/badge/embedded-Clang%20AST%20%2B%20libFuzzer-8957e5)
-![CVE](https://img.shields.io/badge/CVE-OSV%20%2B%20NVD-1f6feb)
+![Tests](https://img.shields.io/badge/tests-104%2F104%20passing-2da44e)
+![Analysis](https://img.shields.io/badge/embedded-Clang%20AST%20%2B%20binwalk%20%2B%20libFuzzer-8957e5)
+![CVE](https://img.shields.io/badge/CVE-OSV%20%2B%20NVD%20%2B%20CISA%20KEV-1f6feb)
 ![Chat](https://img.shields.io/badge/AI-conversational%20assistant-8957e5)
 ![Safety](https://img.shields.io/badge/active%20testing-authorization%20gated-d1242f)
 
@@ -44,10 +44,28 @@ python3 -m aegis.cli embedded --src /path/to/openblt --bin firmware.elf
 python3 -m aegis.cli report --format md
 ```
 
-## CVE intelligence + conversational AI (new)
-Aegis detects a target's **components/versions** and matches them against the authoritative CVE
-databases — **OSV.dev** (GitHub Security Advisories, PyPA, RustSec, npm, Go…) and **NVD 2.0** — and
-offers a **ChatGPT-style assistant** that runs these tools on your data.
+## AI cybersecurity assistant + CVE intelligence (new)
+Aegis is an **AI-assisted cybersecurity research assistant**, not just a scanner. It detects a
+target's **components/versions** and matches them against the authoritative CVE databases —
+**OSV.dev** (GHSA/PyPA/RustSec/npm/Go…), **NVD 2.0**, and the **CISA KEV** catalog of
+actively-exploited CVEs — and offers a **ChatGPT-style assistant** with streaming, file uploads, and
+real tool use.
+
+**Increment 3 additions:**
+- **CISA KEV** — any matched CVE in the Known-Exploited catalog is flagged **actively exploited** and
+  sorted first (the strongest "patch now" signal). GHSA advisories are labeled explicitly, and each
+  scan returns an honest **coverage summary** (components matched / clean / caveats).
+- **Conversational depth** — free-form security Q&A (pentest / reversing / exploit-dev / appsec /
+  firmware) with **streaming** responses and conversation context. True open-ended chat needs
+  `AEGIS_LLM_API_KEY`; **without a key** it runs deterministic tools + a curated security **FAQ** +
+  heuristic **code review** (honestly labeled).
+- **Chat file uploads** — attach code/logs for inline review, or firmware/source archives to start a
+  gated, tracked analysis job from chat (validated, never executed).
+- **Deep firmware** — **binwalk** signature inventory + extraction (matryoshka), then the carved
+  ELFs/sources/manifests are run through the existing analyzers + CVE matching. Partial/failed
+  extraction is reported honestly.
+- **Web assessment** — an authorized, gated fetch now adds **technology/version fingerprinting** +
+  endpoint/API discovery, cross-matched to OSV/NVD CVEs (+KEV).
 
 > **Honest framing.** "Scan for all known CVEs" means matching detected components against the full
 > advisory databases, **not** scanning an arbitrary target against millions of signatures. Firmware
@@ -70,8 +88,13 @@ offers a **ChatGPT-style assistant** that runs these tools on your data.
 it runs a deterministic **tool-routing** assistant. Either way its tools return **real OSV/NVD data**,
 it never bypasses the upload/authorization gates, and it never marks a finding `CONFIRMED`.
 
-Env vars: `AEGIS_LLM_API_KEY` (+ optional `AEGIS_LLM_BASE_URL`, `AEGIS_LLM_MODEL`) for LLM chat;
-`NVD_API_KEY` to lift NVD rate limits. CVE lookups need internet at scan time (results are cached).
+Env vars: `AEGIS_LLM_API_KEY` (+ optional `AEGIS_LLM_BASE_URL`, `AEGIS_LLM_MODEL`) enables open-ended
+LLM chat with streaming; `NVD_API_KEY` lifts NVD rate limits. CVE/KEV lookups need internet at scan
+time (OSV/NVD queries + a periodic CISA KEV refresh; results cached). **Coverage is not exhaustive:**
+matches are component/version-based, firmware version-string matches are **candidates to verify**,
+binwalk extraction can be **partial or fail**, web assessment is fingerprint + CVE-match + gated
+nuclei (not a full DAST), and **no finding is `CONFIRMED` without reproduction + demonstrated
+impact**. Without an LLM key the assistant is deterministic tools + a curated FAQ, not free chat.
 
 ### CVE + chat screenshots
 Genuine Playwright captures. The chat shows a real NVD lookup (Log4Shell) and real OSV dependency CVEs.
@@ -83,6 +106,16 @@ Genuine Playwright captures. The chat shows a real NVD lookup (Log4Shell) and re
 | Dependency CVE scan | CVE finding (evidence) |
 |---|---|
 | [![Dep scan](docs/screenshots/platform-17-dependency-scan.png)](docs/screenshots/platform-17-dependency-scan.png) | [![CVE finding](docs/screenshots/platform-20-cve-finding.png)](docs/screenshots/platform-20-cve-finding.png) |
+
+Increment 3 — the assistant, KEV prioritization, and binwalk firmware extraction (real data):
+
+| AI assistant (FAQ + KEV lookup) | Known CVEs — KEV first |
+|---|---|
+| [![Assistant](docs/screenshots/platform-23-chat-assistant.png)](docs/screenshots/platform-23-chat-assistant.png) | [![KEV CVEs](docs/screenshots/platform-21-cves-kev.png)](docs/screenshots/platform-21-cves-kev.png) |
+
+| Firmware deep extraction (binwalk → carved ELF/manifest/version CVEs) |
+|---|
+| [![Firmware extract](docs/screenshots/platform-22-firmware-extract.png)](docs/screenshots/platform-22-firmware-extract.png) |
 
 ## Functional platform (multi-user, job-driven)
 Beyond the CLI, Aegis ships a **functional web platform** (`aegis/server`) where authenticated
