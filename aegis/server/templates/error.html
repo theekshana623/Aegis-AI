@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} · Aegis{% endblock %}
+{% block heading %}Error{% endblock %}
+{% block body %}
+<h1 class="page">Error {{ code }}</h1>
+<p class="sub">{{ message }}</p>
+<a class="btn alt" href="{{ url_for('main.dashboard') }}">Back to dashboard</a>
+{% endblock %}
+{% block auth %}
+<div class="authwrap"><div class="authcard">
+  <h1 class="page" style="font-size:20px">Error {{ code }}</h1>
+  <p class="muted">{{ message }}</p>
+  <a class="btn alt mt" href="{{ url_for('auth.login') }}">Sign in</a>
+</div></div>
+{% endblock %}

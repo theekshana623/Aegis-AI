@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Firmware Security · Aegis{% endblock %}
+{% block heading %}Firmware Security Research{% endblock %}
+{% block body %}
+<h1 class="page">Analyze Firmware</h1>
+<p class="sub">Upload a firmware blob, image, ELF, or archive. The file is validated, hashed
+  (SHA-256) and analyzed — it is <b>never executed</b>.</p>
+
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="card">
+    <h2>Upload</h2>
+    <label>Firmware / binary / archive</label>
+    <input type="file" name="file" required>
+    <div class="hint">Allowed: {{ allowed|join(', ') }} · max 100 MB · archives are safely extracted
+      (zip-bomb &amp; path-traversal protected).</div>
+    <div class="mt"><button class="btn big" type="submit">Upload &amp; analyze</button></div>
+  </div>
+  <div class="card mt">
+    <h2>Pipeline (Increment 1)</h2>
+    <ul class="muted" style="margin:0;padding-left:18px;font-size:13.5px">
+      <li>SHA-256 + <code>file</code> type/architecture identification (ARM/ARM64/MIPS/RISC-V/x86)</li>
+      <li><code>strings</code> extraction + hardcoded-secret/credential heuristics</li>
+      <li>ELF: section/symbol analysis, dangerous imported functions (strcpy/system/…)</li>
+      <li>Non-ELF images are reported honestly; deep extraction (binwalk/filesystem) is a later increment</li>
+    </ul>
+  </div>
+</form>
+{% endblock %}

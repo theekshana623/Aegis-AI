@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Source Code Analysis · Aegis{% endblock %}
+{% block heading %}Source Code Analysis{% endblock %}
+{% block body %}
+<h1 class="page">Analyze Source Code (C/C++)</h1>
+<p class="sub">Upload a source archive. It is safely extracted, then analyzed with the Clang-AST
+  engine (call-graph + memory-safety sinks). No code is compiled or executed.</p>
+
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="card">
+    <h2>Upload source archive</h2>
+    <label>Archive</label>
+    <input type="file" name="file" required>
+    <div class="hint">Allowed: {{ allowed|join(', ') }} · safely extracted (zip-bomb &amp;
+      path-traversal protected). Only <code>.c</code> / <code>.h</code> files are analyzed.</div>
+    <div class="mt"><button class="btn big" type="submit">Upload &amp; analyze</button></div>
+  </div>
+</form>
+{% endblock %}

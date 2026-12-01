@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Aegis Research AI{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+{% if current_user %}
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">Æ</span> Aegis</div>
+    <nav>
+      {% set ep = request.endpoint %}
+      <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep=='main.dashboard' }}">▦ Dashboard</a>
+      <a href="{{ url_for('main.new_research') }}" class="{{ 'active' if ep=='main.new_research' }}">✛ New Research</a>
+      <div class="sep">Analyze</div>
+      <a href="{{ url_for('main.web_security') }}" class="{{ 'active' if ep=='main.web_security' }}">🌐 Web Security</a>
+      <a href="{{ url_for('main.firmware') }}" class="{{ 'active' if ep=='main.firmware' }}">🔧 Firmware Security</a>
+      <a href="{{ url_for('main.source') }}" class="{{ 'active' if ep=='main.source' }}">📄 Source Code Analysis</a>
+      <div class="sep">Results</div>
+      <a href="{{ url_for('main.jobs_list') }}" class="{{ 'active' if ep=='main.jobs_list' }}">⚙ Research Jobs</a>
+      <a href="{{ url_for('main.findings_list') }}" class="{{ 'active' if ep in ('main.findings_list','main.finding_detail') }}">⚑ Findings</a>
+      <a href="{{ url_for('main.evidence_list') }}" class="{{ 'active' if ep=='main.evidence_list' }}">🗃 Evidence</a>
+      <a href="{{ url_for('main.reports_index') }}" class="{{ 'active' if ep=='main.reports_index' }}">📊 Reports</a>
+      <div class="sep">Account</div>
+      <a href="{{ url_for('main.settings') }}" class="{{ 'active' if ep=='main.settings' }}">⚙ Settings</a>
+    </nav>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <strong>{% block heading %}Aegis Research AI{% endblock %}</strong>
+      <div class="who">
+        <span>{{ current_user.username }} · {{ current_user.role }}</span>
+        <form method="post" action="{{ url_for('auth.logout') }}" style="margin:0">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn alt" style="padding:6px 12px">Sign out</button>
+        </form>
+      </div>
+    </div>
+    <div class="content">
+      <div class="banner">🛡️ <div><b>Authorization-gated &amp; evidence-driven.</b> Active web testing runs only on
+        authorized, in-scope, approved targets. Uploads are validated and never executed. A finding is
+        <b>CONFIRMED</b> only with reproduction + demonstrated impact. No fabricated findings.</div></div>
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+        {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+      {% endwith %}
+      {% block body %}{% endblock %}
+    </div>
+    <footer>Aegis Research AI · functional platform (Increment 1) · analyses run only when implemented &amp; tested.</footer>
+  </div>
+</div>
+{% else %}
+  {% block auth %}{% endblock %}
+{% endif %}
+</body>
+</html>

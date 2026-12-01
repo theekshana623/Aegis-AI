@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ f.title }} · Aegis{% endblock %}
+{% block heading %}Finding{% endblock %}
+{% block body %}
+<p class="sub"><a href="{{ url_for('main.findings_list') }}">← All findings</a></p>
+<h1 class="page">{{ f.title }}</h1>
+<p class="sub"><span class="badge soft">{{ f.classification }}</span> <code>{{ f.id }}</code></p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Details</h2>
+    <div class="kv">
+      <div class="k">Domain</div><div>{{ f.domain }}</div>
+      <div class="k">CWE</div><div class="mono">{{ f.cwe or '-' }}</div>
+      <div class="k">Severity</div><div>{{ f.severity or 'unrated (evidence-based)' }}</div>
+      <div class="k">Location</div><div class="mono">{{ f.location or '-' }}</div>
+      <div class="k">Reproduced</div><div>{{ 'yes — dynamic reproduction' if f.reproduced else 'no' }}</div>
+      <div class="k">Impact</div><div>{{ f.impact or 'not demonstrated' }}</div>
+      <div class="k">Remediation</div><div>{{ f.remediation or '-' }}</div>
+    </div>
+    {% if f.classification == 'POTENTIAL' and f.reproduced %}
+    <p class="pill mt">ℹ️ Reproduced but kept POTENTIAL: a crash alone is not exploitability.
+      CONFIRMED needs separate impact evidence.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>AI research assistant <span class="pill">({{ ai_mode }})</span></h2>
+    <p class="hint">Investigative aid only — it never changes a classification or declares a vuln confirmed.</p>
+    <form method="post" action="{{ url_for('main.finding_assist', sid=sid, fid=f.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn alt" name="capability" value="explain_path">Explain path</button>
+        <button class="btn alt" name="capability" value="triage_crash">Triage crash</button>
+        <button class="btn alt" name="capability" value="draft_report">Draft report</button>
+      </div>
+    </form>
+    {% if ai_result %}
+    <div class="ai">
+      <div class="src">{{ ai_result.capability }} · source: {{ ai_result.source }}</div>
+      <pre style="white-space:pre-wrap;margin:8px 0 0;font-family:var(--mono);font-size:12.5px">{{ ai_result.text }}</pre>
+      <p class="pill mt">{{ ai_result.disclaimer }}</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Attached evidence ({{ evidence|length }})</h2>
+  {% if evidence %}
+    {% for e in evidence %}
+    <div class="evidence">
+      <div class="head"><span class="badge soft">{{ e.kind }}</span><span>{{ e.summary }}</span></div>
+      {% if e.data %}<pre>{{ e.data }}</pre>{% endif %}
+    </div>
+    {% endfor %}
+  {% else %}<p class="muted">No evidence attached.</p>{% endif %}
+</div>
+{% endblock %}

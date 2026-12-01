@@ -1,3 +1,7 @@
-# Web dashboard (optional add-on to the stdlib-only core).
+# Web dashboard + functional platform (optional add-on to the stdlib-only core).
 Flask>=3.0
 gunicorn>=21.2
+weasyprint>=60      # PDF report export
+defusedxml>=0.7     # safe Burp XML import (XXE/billion-laughs hardening)
+# werkzeug ships with Flask and provides password hashing + secure_filename.
+

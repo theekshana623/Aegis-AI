@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}New Research · Aegis{% endblock %}
+{% block heading %}New Research{% endblock %}
+{% block body %}
+<h1 class="page">Start a new research job</h1>
+<p class="sub">Choose a research track. Each submission creates a tracked background job.</p>
+<div class="actions">
+  <a class="action" href="{{ url_for('main.web_security') }}">
+    <div class="ic">🌐</div><h3>Web Application &amp; API</h3>
+    <p>Submit an authorized URL and paste captured artifacts. Passive analysis + optional
+       authorized metadata request.</p>
+  </a>
+  <a class="action" href="{{ url_for('main.firmware') }}">
+    <div class="ic">🔧</div><h3>Firmware / Binary</h3>
+    <p>Upload .bin/.hex/.elf/.img/.rom or an archive. Identification, strings, secrets, ELF
+       symbol &amp; dangerous-call analysis.</p>
+  </a>
+  <a class="action" href="{{ url_for('main.source') }}">
+    <div class="ic">📄</div><h3>Source Code (C/C++)</h3>
+    <p>Upload a source archive. Safe extraction + Clang-AST call-graph &amp; memory-safety
+       analysis.</p>
+  </a>
+  <a class="action" href="{{ url_for('main.jobs_list') }}">
+    <div class="ic">⚙</div><h3>Track Jobs</h3>
+    <p>Watch stages, progress and logs; open findings and export reports.</p>
+  </a>
+</div>
+{% endblock %}

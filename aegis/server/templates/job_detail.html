@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job.id }} · Aegis{% endblock %}
+{% block heading %}Research Job{% endblock %}
+{% block body %}
+<p class="sub"><a href="{{ url_for('main.jobs_list') }}">← All jobs</a></p>
+<h1 class="page">{{ job.target }}</h1>
+<p class="sub"><span class="status-{{ job.status }}">{{ job.status }}</span> · <code>{{ job.id }}</code>
+  · kind {{ job.kind }}{% if job.session_id %} · session <code>{{ job.session_id }}</code>{% endif %}</p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Progress</h2>
+    <div class="kv">
+      <div class="k">Stage</div><div class="mono">{{ job.stage }}</div>
+      <div class="k">Progress</div><div><div class="prog"><i style="width:{{ job.progress }}%"></i></div></div>
+      <div class="k">SHA-256</div><div class="mono" style="word-break:break-all">{{ job.sha256 or '—' }}</div>
+      {% if job.error %}<div class="k">Error</div><div style="color:var(--danger)">{{ job.error }}</div>{% endif %}
+    </div>
+    {% if job.status in ('queued','running') %}
+    <form method="post" action="{{ url_for('main.job_cancel', job_id=job.id) }}" class="mt">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn danger">Cancel job</button>
+    </form>
+    {% endif %}
+    {% if job.status in ('queued','running') %}<p class="hint mt">Refresh to update progress.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Findings ({{ findings|length }})</h2>
+    {% if findings %}
+    <table>
+      <tr><th>Class</th><th>Title</th><th>CWE</th></tr>
+      {% for f in findings %}
+      <tr>
+        <td><span class="badge soft">{{ f.classification }}</span></td>
+        <td><a href="{{ url_for('main.finding_detail', sid=job.session_id, fid=f.id) }}">{{ f.title }}</a></td>
+        <td class="mono">{{ f.cwe or '-' }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">No findings recorded{% if job.status in ('queued','running') %} yet{% endif %}.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Tool execution log</h2>
+  <div class="logbox">{% for l in logs %}[{{ '%.0f'|format(l.ts) }}] {{ l.level|upper }}: {{ l.msg }}
+{% else %}(no logs){% endfor %}</div>
+</div>
+{% endblock %}

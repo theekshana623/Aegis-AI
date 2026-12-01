@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Evidence · Aegis{% endblock %}
+{% block heading %}Evidence Viewer{% endblock %}
+{% block body %}
+<h1 class="page">Evidence</h1>
+<p class="sub">{{ evidence|length }} evidence item(s) collected across your sessions. Evidence is the
+  basis for every classification.</p>
+{% if evidence %}
+  {% for e in evidence %}
+  <div class="evidence">
+    <div class="head"><span class="badge soft">{{ e.kind }}</span><span>{{ e.summary }}</span>
+      <span class="pill" style="margin-left:auto">session {{ e._sid }}</span></div>
+    {% if e.data %}<pre>{{ e.data[:4000] }}</pre>{% endif %}
+  </div>
+  {% endfor %}
+{% else %}<p class="muted">No evidence yet.</p>{% endif %}
+{% endblock %}

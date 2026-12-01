@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Aegis{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block body %}
+<h1 class="page">Welcome, {{ current_user.username }}</h1>
+<p class="sub">Submit an authorized target or upload firmware/source, then track jobs and findings here.</p>
+
+<div class="actions">
+  <a class="action" href="{{ url_for('main.web_security') }}">
+    <div class="ic">🌐</div><h3>Analyze a Website</h3>
+    <p>Authorized URL + pasted artifacts (JS, headers, JWT, Burp). Passive by default; one
+       authorized metadata request if approved.</p>
+  </a>
+  <a class="action" href="{{ url_for('main.firmware') }}">
+    <div class="ic">🔧</div><h3>Analyze Firmware</h3>
+    <p>Upload a binary/image/ELF or source archive. SHA-256, type/arch ID, strings, secrets,
+       ELF symbols, Clang-AST analysis.</p>
+  </a>
+</div>
+
+<div class="grid cols-4 mt">
+  <div class="card stat"><div class="n">{{ job_count }}</div><div class="l">Your jobs</div><div class="bar" style="background:var(--accent2)"></div></div>
+  <div class="card stat"><div class="n">{{ findings_total }}</div><div class="l">Findings</div><div class="bar" style="background:var(--accent)"></div></div>
+  <div class="card stat"><div class="n" style="color:var(--danger)">{{ totals.CONFIRMED }}</div><div class="l">Confirmed</div><div class="bar" style="background:var(--danger)"></div></div>
+  <div class="card stat"><div class="n" style="color:var(--warn)">{{ totals.POTENTIAL }}</div><div class="l">Potential</div><div class="bar" style="background:var(--warn)"></div></div>
+</div>
+
+<div class="card mt">
+  <h2>Recent jobs</h2>
+  {% if jobs %}
+  <table>
+    <thead><tr><th>Target</th><th>Kind</th><th>Status</th><th>Stage</th><th>Progress</th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr>
+        <td><a href="{{ url_for('main.job_detail', job_id=j.id) }}">{{ j.target }}</a></td>
+        <td class="mono">{{ j.kind }}</td>
+        <td class="status-{{ j.status }}">{{ j.status }}</td>
+        <td class="mono">{{ j.stage }}</td>
+        <td style="width:160px"><div class="prog"><i style="width:{{ j.progress }}%"></i></div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No jobs yet. Start with “Analyze a Website” or “Analyze Firmware”.</p>{% endif %}
+</div>
+{% endblock %}

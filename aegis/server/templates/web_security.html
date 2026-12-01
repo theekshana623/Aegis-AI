@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Web Security · Aegis{% endblock %}
+{% block heading %}Web Security Research{% endblock %}
+{% block body %}
+<h1 class="page">Analyze a Website</h1>
+<p class="sub">Passive analysis runs on the artifacts you paste. The authorized-metadata profile
+  additionally performs <b>one</b> gated HTTPS request — only if you confirm authorization and the
+  host is in scope.</p>
+
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="grid cols-2">
+    <div class="card">
+      <h2>Target</h2>
+      <label>Target URL</label>
+      <input type="url" name="url" placeholder="https://app.authorized-lab.test" required>
+      <label>Scope allowlist (comma-separated host globs)</label>
+      <input type="text" name="scope" placeholder="*.authorized-lab.test">
+      <label>Analysis profile</label>
+      <select name="profile">
+        {% for p in profiles %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+      </select>
+      <div class="check"><input type="checkbox" name="authorized">
+        <span>I am <b>authorized</b> to test this target and it is in scope.</span></div>
+      <div class="check"><input type="checkbox" name="approve_active">
+        <span>Approve the single authorized metadata request (active) for this run.</span></div>
+      <div class="hint">Active requests run only when both boxes are checked, the profile is
+        <code>passive+authorized-metadata</code>, and the URL matches the scope allowlist.</div>
+    </div>
+    <div class="card">
+      <h2>Captured artifacts (passive)</h2>
+      <label>JavaScript (endpoint extraction)</label>
+      <textarea name="js" placeholder='fetch("/api/v1/admin/users"); axios.get("/api/v1/orders/1");'></textarea>
+      <label>Response headers (JSON or <code>Name: value</code> lines)</label>
+      <textarea name="headers" placeholder='{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Credentials":"true"}'></textarea>
+      <label>JWT (structural analysis)</label>
+      <input type="text" name="jwt" placeholder="eyJhbGciOiJub25lIn0...">
+      <label>Burp export (.xml / raw HTTP response)</label>
+      <input type="file" name="burp" accept=".xml,.txt">
+    </div>
+  </div>
+  <div class="mt"><button class="btn big" type="submit">Start web research job</button></div>
+</form>
+{% endblock %}

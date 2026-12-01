@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Research Jobs · Aegis{% endblock %}
+{% block heading %}Research Jobs{% endblock %}
+{% block body %}
+<h1 class="page">Research Jobs</h1>
+<p class="sub">{{ jobs|length }} job(s). Click a job to see stages, logs and findings.</p>
+<div class="card">
+  {% if jobs %}
+  <table>
+    <thead><tr><th>Target</th><th>Kind</th><th>Status</th><th>Stage</th><th>Progress</th><th>SHA-256</th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr>
+        <td><a href="{{ url_for('main.job_detail', job_id=j.id) }}">{{ j.target }}</a></td>
+        <td class="mono">{{ j.kind }}</td>
+        <td class="status-{{ j.status }}">{{ j.status }}</td>
+        <td class="mono">{{ j.stage }}</td>
+        <td style="width:140px"><div class="prog"><i style="width:{{ j.progress }}%"></i></div></td>
+        <td class="mono">{{ (j.sha256 or '')[:16] }}{{ '…' if j.sha256 }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+</div>
+{% endblock %}

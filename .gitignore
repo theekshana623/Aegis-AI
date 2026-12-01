@@ -1,5 +1,9 @@
 # runtime artifacts
 *.db
+*.db-wal
+*.db-shm
+instance/
 __pycache__/
 *.pyc
 .aegis/
+.pytest_cache/

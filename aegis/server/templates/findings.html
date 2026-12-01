@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Findings · Aegis{% endblock %}
+{% block heading %}Findings{% endblock %}
+{% block body %}
+<h1 class="page">Findings</h1>
+<p class="sub">{{ findings|length }} finding(s) across your research sessions, ordered by classification.</p>
+<div class="card">
+  {% if findings %}
+  <table>
+    <thead><tr><th>Classification</th><th>Title</th><th>Domain</th><th>CWE</th><th>Severity</th><th>Location</th><th>Repro</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td><span class="badge soft">{{ f.classification }}</span></td>
+        <td><a href="{{ url_for('main.finding_detail', sid=f._sid, fid=f.id) }}">{{ f.title }}</a></td>
+        <td class="mono">{{ f.domain }}</td>
+        <td class="mono">{{ f.cwe or '-' }}</td>
+        <td>{{ f.severity or 'unrated' }}</td>
+        <td class="mono">{{ f.location or '-' }}</td>
+        <td>{{ 'yes' if f.reproduced else 'no' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No findings yet. Run a web or firmware job first.</p>{% endif %}
+</div>
+{% endblock %}

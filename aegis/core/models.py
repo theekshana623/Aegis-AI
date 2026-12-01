@@ -18,6 +18,8 @@ class Classification(str, enum.Enum):
     FALSE_POSITIVE = "FALSE_POSITIVE"
     KNOWN = "KNOWN"                  # already disclosed / previously reported
     NOT_REACHABLE = "NOT_REACHABLE"
+    NOT_REPRODUCED = "NOT_REPRODUCED"  # tested but could not be reproduced
+    FIXED = "FIXED"                  # previously present, verified remediated
     UNRESOLVED = "UNRESOLVED"
 
 

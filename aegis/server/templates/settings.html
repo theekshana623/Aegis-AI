@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Settings · Aegis{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block body %}
+<h1 class="page">Settings</h1>
+<p class="sub">Account, AI assistant and platform limits.</p>
+
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Account</h2>
+    <div class="kv">
+      <div class="k">Username</div><div>{{ current_user.username }}</div>
+      <div class="k">Email</div><div>{{ current_user.email or '—' }}</div>
+      <div class="k">Role</div><div>{{ current_user.role }}</div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>AI research assistant</h2>
+    <div class="kv">
+      <div class="k">Mode</div><div><b>{{ ai_mode }}</b></div>
+      <div class="k">Model</div><div class="mono">{{ ai_model }}</div>
+    </div>
+    <p class="hint mt">LLM mode is enabled by setting <code>AEGIS_LLM_API_KEY</code> in the server
+      environment. Without a key, the assistant runs deterministic rule-based analysis. It never
+      promotes a finding to CONFIRMED.</p>
+  </div>
+</div>
+
+<div class="card mt">
+  <h2>Platform limits &amp; safety</h2>
+  <div class="kv">
+    <div class="k">Upload cap</div><div>{{ upload_cap_mb }} MB per file</div>
+    <div class="k">Allowed uploads</div><div class="mono">{{ allowed|join(', ') }}</div>
+    <div class="k">Archive safety</div><div>zip-bomb (count/size/ratio) + path-traversal + symlink guards</div>
+    <div class="k">Web active testing</div><div>authorized + in-scope + approved only (deny-by-default)</div>
+    <div class="k">Execution</div><div>uploaded firmware is never executed</div>
+  </div>
+</div>
+{% endblock %}

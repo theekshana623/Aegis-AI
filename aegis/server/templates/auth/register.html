@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Create account · Aegis{% endblock %}
+{% block auth %}
+<div class="authwrap">
+  <div class="brand"><span class="logo">Æ</span> Aegis Research AI</div>
+  <div class="authcard">
+    <h1 class="page" style="font-size:20px">Create account</h1>
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+    {% endwith %}
+    <form method="post">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label>Username</label>
+      <input type="text" name="username" autocomplete="username" required autofocus>
+      <div class="hint">3–32 chars: letters, digits, _ . -</div>
+      <label>Email (optional)</label>
+      <input type="email" name="email" autocomplete="email">
+      <label>Password</label>
+      <input type="password" name="password" autocomplete="new-password" required>
+      <div class="hint">At least 8 characters.</div>
+      <div class="mt"><button class="btn big" type="submit" style="width:100%">Create account</button></div>
+    </form>
+    <p class="hint mt">Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a>.</p>
+  </div>
+</div>
+{% endblock %}

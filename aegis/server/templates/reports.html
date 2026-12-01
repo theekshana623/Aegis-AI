@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Reports · Aegis{% endblock %}
+{% block heading %}Reports{% endblock %}
+{% block body %}
+<h1 class="page">Reports</h1>
+<p class="sub">Export a professional report per job session as Markdown, JSON or PDF.</p>
+<div class="card">
+  {% if jobs %}
+  <table>
+    <thead><tr><th>Target</th><th>Kind</th><th>Session</th><th>Export</th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr>
+        <td>{{ j.target }}</td>
+        <td class="mono">{{ j.kind }}</td>
+        <td class="mono">{{ j.session_id }}</td>
+        <td>
+          <a class="btn alt" style="padding:5px 11px" href="{{ url_for('main.report_download', sid=j.session_id, fmt='md') }}">Markdown</a>
+          <a class="btn alt" style="padding:5px 11px" href="{{ url_for('main.report_download', sid=j.session_id, fmt='json') }}">JSON</a>
+          <a class="btn" style="padding:5px 11px" href="{{ url_for('main.report_download', sid=j.session_id, fmt='pdf') }}">PDF</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No completed jobs to report on yet.</p>{% endif %}
+</div>
+{% endblock %}
