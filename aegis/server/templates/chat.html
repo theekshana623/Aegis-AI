@@ -133,10 +133,12 @@ async function send(){
   const pending=addMsg('assistant', null, []);
   try{
     const r=await fetch('/api/chat/'+CID, {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF}, body:JSON.stringify({message:msg})});
+    if(r.status===302 || r.status===401){ pending.querySelector('.content').innerHTML=mdToHtml('Your session expired — please **reload the page** and sign in again.'); return; }
+    if(!r.ok){ pending.querySelector('.content').innerHTML=mdToHtml('The server returned an error ('+r.status+'). Try again.'); return; }
     const data=await r.json();
     pending.querySelector('.content').innerHTML=mdToHtml(data.text||'(no response)');
     pending.querySelector('.cards').innerHTML=(data.cards||[]).map(cardHtml).join('');
-  }catch(e){ pending.querySelector('.content').innerHTML=mdToHtml('Sorry — the request failed.'); }
+  }catch(e){ pending.querySelector('.content').innerHTML=mdToHtml("Couldn't reach the server — is it still running? (Restart `python3 -m aegis.server`, then reload this page.)"); }
   thread.scrollTop=thread.scrollHeight;
 }
 function useChip(el){ input.value=el.textContent.trim(); input.focus(); input.style.height='auto'; input.style.height=input.scrollHeight+'px'; }

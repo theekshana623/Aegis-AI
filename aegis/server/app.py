@@ -18,15 +18,41 @@ from .security import check_csrf, csrf_token, load_current_user
 from . import auth, views, views_chat, views_cve
 
 
+def _secret_key(instance_dir: str) -> str:
+    """Stable secret key so sessions survive server restarts.
+    Priority: env var -> a persisted file -> a freshly generated+persisted key."""
+    env = os.environ.get("AEGIS_SECRET_KEY")
+    if env:
+        return env
+    path = os.path.join(instance_dir, ".secret_key")
+    try:
+        with open(path) as f:
+            key = f.read().strip()
+        if key:
+            return key
+    except OSError:
+        pass
+    key = secrets.token_hex(32)
+    try:
+        os.makedirs(instance_dir, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(key)
+        os.chmod(path, 0o600)
+    except OSError:
+        pass  # fall back to an in-memory key (sessions won't survive restart)
+    return key
+
+
 def create_app(db_path: str | None = None) -> Flask:
     db_path = db_path or os.environ.get("AEGIS_DB", "instance/aegis.db")
-    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+    instance_dir = os.path.dirname(db_path) or "."
+    os.makedirs(instance_dir, exist_ok=True)
     # Ensure engine tables exist (so read views work before any job runs).
     Store(db_path).close()
 
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=os.environ.get("AEGIS_SECRET_KEY") or secrets.token_hex(32),
+        SECRET_KEY=_secret_key(instance_dir),
         MAX_CONTENT_LENGTH=120 * 1024 * 1024,   # hard request cap (> upload cap)
         UPLOAD_ROOT=os.environ.get("AEGIS_UPLOADS", "instance/uploads"),
         SESSION_COOKIE_HTTPONLY=True,
