@@ -13,13 +13,16 @@
     <div class="brand"><span class="logo">Æ</span> Aegis</div>
     <nav>
       {% set ep = request.endpoint %}
+      <a href="{{ url_for('chat.home') }}">💬 Chat</a>
       <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep=='main.dashboard' }}">▦ Dashboard</a>
       <a href="{{ url_for('main.new_research') }}" class="{{ 'active' if ep=='main.new_research' }}">✛ New Research</a>
       <div class="sep">Analyze</div>
+      <a href="{{ url_for('cve.scan_dependencies') }}" class="{{ 'active' if ep=='cve.scan_dependencies' }}">📦 Dependency CVEs</a>
       <a href="{{ url_for('main.web_security') }}" class="{{ 'active' if ep=='main.web_security' }}">🌐 Web Security</a>
       <a href="{{ url_for('main.firmware') }}" class="{{ 'active' if ep=='main.firmware' }}">🔧 Firmware Security</a>
       <a href="{{ url_for('main.source') }}" class="{{ 'active' if ep=='main.source' }}">📄 Source Code Analysis</a>
       <div class="sep">Results</div>
+      <a href="{{ url_for('cve.cve_list') }}" class="{{ 'active' if ep=='cve.cve_list' }}">🛡 CVEs</a>
       <a href="{{ url_for('main.jobs_list') }}" class="{{ 'active' if ep=='main.jobs_list' }}">⚙ Research Jobs</a>
       <a href="{{ url_for('main.findings_list') }}" class="{{ 'active' if ep in ('main.findings_list','main.finding_detail') }}">⚑ Findings</a>
       <a href="{{ url_for('main.evidence_list') }}" class="{{ 'active' if ep=='main.evidence_list' }}">🗃 Evidence</a>
@@ -48,7 +51,7 @@
       {% endwith %}
       {% block body %}{% endblock %}
     </div>
-    <footer>Aegis Research AI · functional platform (Increment 1) · analyses run only when implemented &amp; tested.</footer>
+    <footer>Aegis Research AI · AI-assisted web &amp; firmware vulnerability research · analyses run only when implemented &amp; tested.</footer>
   </div>
 </div>
 {% else %}

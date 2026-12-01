@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}CVEs · Aegis{% endblock %}
+{% block heading %}CVEs{% endblock %}
+{% block body %}
+<h1 class="page">Known CVEs</h1>
+<p class="sub">{{ cves|length }} CVE finding(s) across your scans. <b>KNOWN</b> = exact dependency
+  match (OSV); <b>POTENTIAL</b> = firmware version-string candidate (verify).</p>
+<div class="card">
+  {% if cves %}
+  <table>
+    <thead><tr><th>Severity</th><th>CVE / advisory</th><th>Component</th><th>Class</th><th>Fix / note</th></tr></thead>
+    <tbody>
+    {% for f in cves %}
+      <tr>
+        <td><span class="badge soft">{{ f.severity or '—' }}</span></td>
+        <td><a href="{{ url_for('main.finding_detail', sid=f._sid, fid=f.id) }}">{{ f.title }}</a></td>
+        <td class="mono">{{ f.location or '-' }}</td>
+        <td>{{ f.classification }}</td>
+        <td class="muted">{{ f.remediation or '-' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No CVEs yet. Run a <a href="{{ url_for('cve.scan_dependencies') }}">dependency scan</a>
+    or a firmware analysis (which looks up version-string CVE candidates).</p>
+  {% endif %}
+</div>
+{% endblock %}

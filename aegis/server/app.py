@@ -15,7 +15,7 @@ from ..webui.data import Repo
 from .db import PlatformStore
 from .jobs import JobManager
 from .security import check_csrf, csrf_token, load_current_user
-from . import auth, views
+from . import auth, views, views_chat, views_cve
 
 
 def create_app(db_path: str | None = None) -> Flask:
@@ -47,6 +47,8 @@ def create_app(db_path: str | None = None) -> Flask:
         return {"csrf_token": csrf_token, "current_user": g.get("user")}
 
     app.register_blueprint(auth.bp)
+    app.register_blueprint(chat_home := views_chat.bp)
+    app.register_blueprint(views_cve.bp)
     app.register_blueprint(views.bp)
 
     @app.errorhandler(400)

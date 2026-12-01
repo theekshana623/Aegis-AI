@@ -18,7 +18,7 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     if g.get("user"):
-        return redirect(url_for("main.dashboard"))
+        return redirect(url_for("chat.home"))
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
         email = (request.form.get("email") or "").strip()
@@ -40,14 +40,14 @@ def register():
             session.clear()
             session["uid"] = uid
             flash("Account created. Welcome to Aegis.", "ok")
-            return redirect(url_for("main.dashboard"))
+            return redirect(url_for("chat.home"))
     return render_template("auth/register.html")
 
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if g.get("user"):
-        return redirect(url_for("main.dashboard"))
+        return redirect(url_for("chat.home"))
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
@@ -56,7 +56,7 @@ def login():
             session.clear()
             session["uid"] = user["id"]
             nxt = request.args.get("next")
-            return redirect(nxt if nxt and nxt.startswith("/") else url_for("main.dashboard"))
+            return redirect(nxt if nxt and nxt.startswith("/") else url_for("chat.home"))
         flash("Invalid username or password.", "error")
     return render_template("auth/login.html")
 

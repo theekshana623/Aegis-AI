@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aegis — Chat</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}">
+</head>
+<body>
+<div class="chat-app">
+  <aside class="chat-side">
+    <div class="brand"><span class="logo">Æ</span> Aegis</div>
+    <form method="post" action="{{ url_for('chat.new') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="newchat" type="submit">＋ New chat</button>
+    </form>
+    <div class="conv-list">
+      {% for c in conversations %}
+        <a href="{{ url_for('chat.conversation', cid=c.id) }}" class="{{ 'active' if c.id==cid }}">{{ c.title }}</a>
+      {% endfor %}
+    </div>
+    <div class="chat-tools">
+      <div class="lbl">Tools</div>
+      <a href="{{ url_for('cve.scan_dependencies') }}">📦 Dependency CVE scan</a>
+      <a href="{{ url_for('main.firmware') }}">🔧 Analyze firmware</a>
+      <a href="{{ url_for('cve.cve_list') }}">🛡 CVEs</a>
+      <a href="{{ url_for('main.findings_list') }}">⚑ Findings</a>
+      <a href="{{ url_for('main.dashboard') }}">▦ Dashboard</a>
+    </div>
+    <div class="chat-user">
+      <span>{{ current_user.username }}</span>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="btn alt" style="padding:5px 10px">Sign out</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="chat-main">
+    <div class="chat-head">
+      <strong>Aegis Research Assistant</strong>
+      <span class="mode">AI: {{ ai_mode }}</span>
+    </div>
+    <div class="thread" id="thread">
+      <div class="thread-inner" id="threadInner">
+        {% if not messages %}
+        <div class="empty" id="empty">
+          <h1>How can I help your research?</h1>
+          <p>Look up CVEs, scan dependencies for known vulnerabilities, or ask about your findings.
+             I use real OSV/NVD data and never claim a vuln is confirmed without evidence.</p>
+          <div class="chips">
+            {% for s in suggestions %}<button class="chip" onclick="useChip(this)">{{ s }}</button>{% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        {% for m in messages %}
+          <div class="msg {{ m.role }}">
+            <div class="av">{{ 'You'[:1] if m.role=='user' else 'Æ' }}</div>
+            <div class="body">
+              <div class="who">{{ 'You' if m.role=='user' else 'Aegis' }}</div>
+              <div class="content" data-raw="{{ m.content|e }}"></div>
+              <div class="cards" data-cards='{{ m.cards|tojson }}'></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="composer">
+      <div class="composer-inner">
+        <textarea id="input" rows="1" placeholder="Message Aegis…  (CVE-2021-44228, or paste a requirements.txt)"></textarea>
+        <button id="send" onclick="send()" title="Send">↑</button>
+      </div>
+      <div class="note">Investigative aid. Tools use real OSV/NVD data; findings are never auto-confirmed.
+        Active scans &amp; uploads use the gated forms.</div>
+    </div>
+  </main>
+</div>
+
+<script>
+const CID = {{ cid|tojson }};
+const CSRF = {{ csrf_token()|tojson }};
+const thread = document.getElementById('thread');
+const inner = document.getElementById('threadInner');
+const input = document.getElementById('input');
+
+function esc(s){ return (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function mdToHtml(raw){
+  let h = esc(raw);
+  h = h.replace(/```([\s\S]*?)```/g, (m,c)=>'<pre>'+c.trim()+'</pre>');
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/\b(https?:\/\/[^\s<]+|\/[a-z][\w\/-]*)/g, '<a href="$1">$1</a>');
+  h = h.replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
+  return '<p>'+h+'</p>';
+}
+function cardHtml(c){
+  if(c.type==='link') return '<div class="link-card"><a href="'+esc(c.href)+'">'+esc(c.label)+'</a></div>';
+  if(c.type==='cve'){
+    const sev=(c.severity||'unknown').toLowerCase();
+    let h='<div class="cve-card '+sev+'"><div class="top"><span class="id">'+esc(c.cve||'advisory')+'</span>'+
+      '<span class="sev">'+esc(c.severity||'?')+'</span>';
+    if(c.component) h+='<span class="cmp">'+esc(c.component)+'</span>';
+    h+='</div>';
+    if(c.summary) h+='<div class="sum">'+esc(c.summary)+'</div>';
+    if(c.fixed && c.fixed.length) h+='<div class="fix">Fixed in: '+esc(c.fixed.join(', '))+' • source '+esc(c.source)+'</div>';
+    else h+='<div class="sum" style="margin-top:3px">source '+esc(c.source)+'</div>';
+    if(c.candidate) h+='<div class="cand">⚠ version-string candidate — verify reachability</div>';
+    return h+'</div>';
+  }
+  return '';
+}
+function renderExisting(){
+  document.querySelectorAll('.content[data-raw]').forEach(el=>{ el.innerHTML = mdToHtml(el.dataset.raw); el.removeAttribute('data-raw'); });
+  document.querySelectorAll('.cards[data-cards]').forEach(el=>{
+    let cards=[]; try{ cards=JSON.parse(el.dataset.cards||'[]'); }catch(e){}
+    el.innerHTML = cards.map(cardHtml).join(''); el.removeAttribute('data-cards');
+  });
+}
+function addMsg(role, text, cards){
+  const empty=document.getElementById('empty'); if(empty) empty.remove();
+  const div=document.createElement('div'); div.className='msg '+role;
+  div.innerHTML='<div class="av">'+(role==='user'?'Y':'Æ')+'</div><div class="body">'+
+    '<div class="who">'+(role==='user'?'You':'Aegis')+'</div>'+
+    '<div class="content">'+(text===null?'<span class="typing"><i></i><i></i><i></i></span>':mdToHtml(text))+'</div>'+
+    '<div class="cards">'+((cards||[]).map(cardHtml).join(''))+'</div></div>';
+  inner.appendChild(div); thread.scrollTop=thread.scrollHeight; return div;
+}
+async function send(){
+  const msg=input.value.trim(); if(!msg) return;
+  input.value=''; input.style.height='auto';
+  addMsg('user', msg, []);
+  const pending=addMsg('assistant', null, []);
+  try{
+    const r=await fetch('/api/chat/'+CID, {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF}, body:JSON.stringify({message:msg})});
+    const data=await r.json();
+    pending.querySelector('.content').innerHTML=mdToHtml(data.text||'(no response)');
+    pending.querySelector('.cards').innerHTML=(data.cards||[]).map(cardHtml).join('');
+  }catch(e){ pending.querySelector('.content').innerHTML=mdToHtml('Sorry — the request failed.'); }
+  thread.scrollTop=thread.scrollHeight;
+}
+function useChip(el){ input.value=el.textContent.trim(); input.focus(); input.style.height='auto'; input.style.height=input.scrollHeight+'px'; }
+input.addEventListener('input', ()=>{ input.style.height='auto'; input.style.height=Math.min(input.scrollHeight,180)+'px'; });
+input.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); } });
+renderExisting(); thread.scrollTop=thread.scrollHeight; input.focus();
+</script>
+</body>
+</html>

@@ -35,6 +35,9 @@ class JobManager:
     def submit_source(self, job_id: str, root_dir: str, label: str) -> None:
         self._start(job_id, self._run_source, root_dir, label)
 
+    def submit_sca(self, job_id: str, manifests: list, label: str) -> None:
+        self._start(job_id, self._run_sca, manifests, label)
+
     def submit_web(self, job_id: str, url: str, authorized: bool, scope: list[str],
                    artifacts: dict, approve: bool) -> None:
         self._start(job_id, self._run_web, url, authorized, scope, artifacts, approve)
@@ -104,6 +107,13 @@ class JobManager:
         tid = eng.add_target(Target(label, Domain.EMBEDDED, authorized=True, notes="source"))
         ctx = self._ctx(job_id, cancelled, eng)
         orchestrator.run_source_job(ctx, tid, root_dir)
+        eng.store.close()
+
+    def _run_sca(self, job_id, cancelled, manifests, label) -> None:
+        eng = self._engine_for(job_id, f"sca:{label}")
+        tid = eng.add_target(Target(label, Domain.EMBEDDED, authorized=True, notes="dependencies"))
+        ctx = self._ctx(job_id, cancelled, eng)
+        orchestrator.run_sca_job(ctx, tid, manifests)
         eng.store.close()
 
     def _run_web(self, job_id, cancelled, url, authorized, scope, artifacts, approve) -> None:

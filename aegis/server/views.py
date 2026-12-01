@@ -38,7 +38,7 @@ def _own_session_or_404(sid: str) -> None:
 
 
 # ------------------------------------------------------------------------- dashboard
-@bp.route("/")
+@bp.route("/dashboard")
 @login_required
 def dashboard():
     jobs = _store().jobs_for(g.user["id"], limit=20)

@@ -33,14 +33,17 @@ def test_requires_login_redirect():
 def test_register_login_logout():
     app = _app(); c = app.test_client()
     r = _register(c, "alice")
-    assert r.status_code == 200 and "Welcome, alice" in r.get_data(as_text=True)
+    # lands on the chat home after registering
+    assert r.status_code == 200 and "Aegis Research Assistant" in r.get_data(as_text=True)
+    # the dashboard greets the user
+    assert "Welcome, alice" in c.get("/dashboard").get_data(as_text=True)
     # logout
     c.post("/logout", data={"_csrf": _csrf(c, "/settings")}, follow_redirects=True)
     assert c.get("/").status_code == 302
-    # login again
+    # login again -> chat home
     r = c.post("/login", data={"_csrf": _csrf(c, "/login"),
                "username": "alice", "password": "password123"}, follow_redirects=True)
-    assert "Welcome, alice" in r.get_data(as_text=True)
+    assert "Aegis Research Assistant" in r.get_data(as_text=True)
 
 
 def test_password_hashed_not_plaintext():

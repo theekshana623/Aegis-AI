@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Dependency CVE scan · Aegis{% endblock %}
+{% block heading %}Dependency CVE Scan{% endblock %}
+{% block body %}
+<h1 class="page">Scan dependencies for known CVEs</h1>
+<p class="sub">Detects components/versions and matches them against the <b>OSV.dev</b> advisory
+  database (GitHub Security Advisories, PyPA, RustSec, npm, Go…). Real known-CVE matches with fix
+  versions — not fabricated. Needs internet at scan time.</p>
+
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="card">
+    <h2>Paste a manifest / lockfile / SBOM</h2>
+    <label>Filename hint (helps pick the parser)</label>
+    <input type="text" name="filename" value="requirements.txt"
+           placeholder="requirements.txt / package-lock.json / Cargo.lock / go.mod / sbom.json">
+    <label>Contents</label>
+    <textarea name="manifest" rows="10" placeholder="urllib3==1.26.4&#10;requests==2.19.1&#10;flask==2.0.0"></textarea>
+  </div>
+  <div class="card mt">
+    <h2>…or upload lockfiles / SBOM</h2>
+    <input type="file" name="files" multiple>
+    <div class="hint">Supported: requirements.txt, package-lock.json / package.json / yarn.lock,
+      Cargo.lock, go.mod, Gemfile.lock, composer.lock, pom.xml, and CycloneDX/SPDX SBOM JSON.</div>
+  </div>
+  <div class="mt"><button class="btn big" type="submit">Scan for CVEs</button></div>
+</form>
+{% endblock %}

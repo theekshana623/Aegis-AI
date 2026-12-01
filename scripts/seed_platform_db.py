@@ -95,6 +95,35 @@ def seed(db_path: str) -> str:
             "headers": {"Access-Control-Allow-Origin": "*",
                         "Access-Control-Allow-Credentials": "true", "server": "nginx"}})
     _run_job(store, db_path, uid, "web", "https://app.authorized-lab.test", web_runner)
+
+    # dependency CVE scan (real OSV lookups — needs internet; skips gracefully offline)
+    reqs = "urllib3==1.26.4\nrequests==2.19.1\nflask==2.0.0\n"
+
+    def sca_runner(ctx, eng):
+        from aegis.server.orchestrator import run_sca_job
+        tid = eng.add_target(Target("requirements.txt", Domain.EMBEDDED, authorized=True,
+                                    notes="dependencies"))
+        run_sca_job(ctx, tid, [("requirements.txt", reqs)])
+    try:
+        _run_job(store, db_path, uid, "sca", "requirements.txt", sca_runner, filename="requirements.txt")
+    except Exception as e:  # noqa: BLE001
+        print(f"(sca seed skipped: {e})")
+
+    # seed a chat conversation with a real CVE lookup answer
+    try:
+        from aegis.ai import chat as chat_mod
+        from aegis.webui.data import Repo
+        import json as _json
+        cid = store.create_conversation(uid, "Scan my dependencies for CVEs")
+        sids = [j["session_id"] for j in store.jobs_for(uid) if j["session_id"]]
+        ctx = chat_mod.ChatContext(Repo(db_path), store, sids)
+        q = "Scan these dependencies:\n" + reqs
+        store.add_message(cid, "user", q)
+        res = chat_mod.respond(ctx, [{"role": "user", "content": q}])
+        store.add_message(cid, "assistant", res.get("text", ""),
+                          _json.dumps(res.get("cards", [])))
+    except Exception as e:  # noqa: BLE001
+        print(f"(chat seed skipped: {e})")
     return db_path
 
 

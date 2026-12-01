@@ -2,9 +2,10 @@
 
 ![Domains](https://img.shields.io/badge/domains-web%20%7C%20embedded-1f6feb)
 ![Engine](https://img.shields.io/badge/engine-evidence--driven-8957e5)
-![Tests](https://img.shields.io/badge/tests-60%2F60%20passing-2da44e)
+![Tests](https://img.shields.io/badge/tests-84%2F84%20passing-2da44e)
 ![Analysis](https://img.shields.io/badge/embedded-Clang%20AST%20%2B%20libFuzzer-8957e5)
-![Platform](https://img.shields.io/badge/platform-multi--user%20%2B%20jobs-8957e5)
+![CVE](https://img.shields.io/badge/CVE-OSV%20%2B%20NVD-1f6feb)
+![Chat](https://img.shields.io/badge/AI-conversational%20assistant-8957e5)
 ![Safety](https://img.shields.io/badge/active%20testing-authorization%20gated-d1242f)
 
 A modular, **evidence-driven** security-research platform with two domains sharing one
@@ -42,6 +43,46 @@ python3 -m aegis.cli embedded --src /path/to/openblt --bin firmware.elf
 # Report:
 python3 -m aegis.cli report --format md
 ```
+
+## CVE intelligence + conversational AI (new)
+Aegis detects a target's **components/versions** and matches them against the authoritative CVE
+databases — **OSV.dev** (GitHub Security Advisories, PyPA, RustSec, npm, Go…) and **NVD 2.0** — and
+offers a **ChatGPT-style assistant** that runs these tools on your data.
+
+> **Honest framing.** "Scan for all known CVEs" means matching detected components against the full
+> advisory databases, **not** scanning an arbitrary target against millions of signatures. Firmware
+> version-string matches are **candidates to verify** (`POTENTIAL`), not confirmed hits. "Discover new
+> bugs" is the research pipeline (Clang-AST / dangerous-sink / fuzzing) **surfacing candidates for human
+> validation** — no fabricated 0-days; `CONFIRMED` still needs reproduction + demonstrated impact.
+
+**Known-CVE detection (real OSV/NVD data):**
+- **Dependency SCA** — paste or upload a manifest/lockfile/**SBOM**; detected components are matched
+  against OSV. Dependency CVEs are recorded as `KNOWN` with CVSS severity and **fix versions**.
+  Supported: `requirements.txt`, `package-lock.json`/`package.json`/`yarn.lock`, `Cargo.lock`,
+  `go.mod`, `Gemfile.lock`, `composer.lock`, `pom.xml`, and CycloneDX/SPDX SBOM JSON.
+- **Firmware version-string CVEs** — components found in firmware strings (OpenSSL, BusyBox, Dropbear,
+  …) → NVD candidate CVEs, labeled `POTENTIAL` / "verify".
+- **Authorized web CVE scan** — nuclei CVE templates, still gated to authorized + in-scope + approved.
+
+**Conversational assistant (`/` is now chat):** a chat-first interface where you can look up a CVE
+(`CVE-2021-44228`), scan pasted dependencies, ask about your findings, and get explanations. It is
+**pluggable**: with `AEGIS_LLM_API_KEY` set it uses the Anthropic API with tool-calling; without a key
+it runs a deterministic **tool-routing** assistant. Either way its tools return **real OSV/NVD data**,
+it never bypasses the upload/authorization gates, and it never marks a finding `CONFIRMED`.
+
+Env vars: `AEGIS_LLM_API_KEY` (+ optional `AEGIS_LLM_BASE_URL`, `AEGIS_LLM_MODEL`) for LLM chat;
+`NVD_API_KEY` to lift NVD rate limits. CVE lookups need internet at scan time (results are cached).
+
+### CVE + chat screenshots
+Genuine Playwright captures. The chat shows a real NVD lookup (Log4Shell) and real OSV dependency CVEs.
+
+| Conversational assistant (real CVE data) | Known CVEs (OSV) |
+|---|---|
+| [![Chat](docs/screenshots/platform-16-chat-cve-lookup.png)](docs/screenshots/platform-16-chat-cve-lookup.png) | [![CVE list](docs/screenshots/platform-18-cve-list.png)](docs/screenshots/platform-18-cve-list.png) |
+
+| Dependency CVE scan | CVE finding (evidence) |
+|---|---|
+| [![Dep scan](docs/screenshots/platform-17-dependency-scan.png)](docs/screenshots/platform-17-dependency-scan.png) | [![CVE finding](docs/screenshots/platform-20-cve-finding.png)](docs/screenshots/platform-20-cve-finding.png) |
 
 ## Functional platform (multi-user, job-driven)
 Beyond the CLI, Aegis ships a **functional web platform** (`aegis/server`) where authenticated
@@ -165,10 +206,11 @@ aegis/
              integrations.py (semgrep passive · nuclei gated-active) · module.py
   embedded/  cparse.py · clang_ast.py (Clang AST) · fuzz.py (libFuzzer)
              fw.py (file/strings/secrets/ELF symbols) · elf.py · module.py
-  ai/        assistant.py (pluggable LLM + deterministic fallback)
-  server/    app.py (Flask factory) · auth.py · security.py (login/CSRF) · db.py (users/jobs)
-             uploads.py (safe extraction) · jobs.py (workers) · orchestrator.py · reports.py (md/json/pdf)
-             views.py · templates/ · static/
+  ai/        assistant.py (pluggable LLM + fallback) · chat.py (agentic chat + tools)
+  cve/       manifests.py (SBOM/lockfiles) · osv.py · nvd.py · firmware_cve.py · scanner.py · cache.py
+  server/    app.py (Flask factory) · auth.py · security.py (login/CSRF) · db.py (users/jobs/chat)
+             uploads.py · jobs.py (workers) · orchestrator.py (+sca/CVE stages) · reports.py (md/json/pdf)
+             views.py · views_chat.py · views_cve.py · templates/ (chat-first) · static/
   webui/     app.py (Flask, read-only) · data.py (SQLite mode=ro) · templates/ · static/
   cli.py
 scripts/  seed_platform_db.py · seed_dashboard_db.py      tests/ (60 passing)   examples/
@@ -177,10 +219,12 @@ Dockerfile   Procfile   render.yaml   requirements-web.txt
 
 ## What runs here (honest tool status)
 Detected & usable: **clang, binwalk, radare2, objdump/readelf/nm/strings/file, weasyprint,
-playwright (via system Chrome), semgrep, nuclei**. Not present: **AFL++** (libFuzzer used),
-tree-sitter (→ clang/regex), lief/pyelftools (→ readelf/objdump/capstone), and the **Docker
-daemon** in this build sandbox (container-isolated workers are a deploy-time concern). The core
-engine stays **stdlib-only**; the platform/dashboard add Flask + WeasyPrint + defusedxml.
+playwright (via system Chrome), semgrep, nuclei**, and the **OSV.dev + NVD** CVE APIs (reachable;
+results cached). Not present: **AFL++** (libFuzzer used), dedicated SCA binaries like osv-scanner/
+grype/trivy (CVE matching is done directly via the OSV/NVD APIs), tree-sitter (→ clang/regex),
+lief/pyelftools (→ readelf/objdump/capstone), and the **Docker daemon** in this build sandbox
+(container-isolated workers are a deploy-time concern). The core engine stays **stdlib-only**; the
+platform adds Flask + WeasyPrint + defusedxml + requests.
 
 ## Phase 2 — deep analysis (new)
 - **Clang AST C analysis** (`embedded/clang_ast.py`): precise function/param extraction, call

@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     session_id TEXT, created REAL, started REAL, finished REAL, error TEXT);
 CREATE TABLE IF NOT EXISTS job_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, ts REAL, level TEXT, msg TEXT);
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY, user_id TEXT, title TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT, role TEXT,
+    content TEXT, meta TEXT, created REAL);
 """
 
 JOB_STATUSES = ("queued", "running", "done", "failed", "cancelled")
@@ -115,6 +120,44 @@ class PlatformStore:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM job_logs WHERE job_id=? ORDER BY ts LIMIT ?",
                              (job_id, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- conversations / messages (chat) ---
+    def create_conversation(self, user_id: str, title: str = "New chat") -> str:
+        cid = _id()
+        with self._conn() as c:
+            c.execute("INSERT INTO conversations VALUES (?,?,?,?)",
+                      (cid, user_id, title, time.time()))
+        return cid
+
+    def conversations_for(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM conversations WHERE user_id=? ORDER BY created DESC "
+                             "LIMIT ?", (user_id, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def conversation(self, cid: str) -> dict[str, Any] | None:
+        with self._conn() as c:
+            r = c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
+        return dict(r) if r else None
+
+    def conversation_owned_by(self, cid: str, user_id: str) -> bool:
+        conv = self.conversation(cid)
+        return bool(conv and conv["user_id"] == user_id)
+
+    def rename_conversation(self, cid: str, title: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE conversations SET title=? WHERE id=?", (title[:80], cid))
+
+    def add_message(self, cid: str, role: str, content: str, meta: str = "") -> None:
+        with self._conn() as c:
+            c.execute("INSERT INTO messages(conversation_id,role,content,meta,created) "
+                      "VALUES (?,?,?,?,?)", (cid, role, content, meta, time.time()))
+
+    def messages_for(self, cid: str, limit: int = 200) -> list[dict[str, Any]]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM messages WHERE conversation_id=? ORDER BY id LIMIT ?",
+                             (cid, limit)).fetchall()
         return [dict(r) for r in rows]
 
     # --- cross-table reads (engine tables live in the same DB file) ---

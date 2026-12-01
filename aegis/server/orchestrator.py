@@ -18,7 +18,11 @@ from ..core.models import Target, Domain, Phase, Finding, Evidence, Classificati
 from ..core.scope import Authorizer
 from ..embedded import fw, elf, clang_ast
 from ..embedded.module import EmbeddedModule
-from ..web import passive, burp as burp_mod
+from ..web import passive, burp as burp_mod, integrations
+from ..cve import scanner as cve_scanner
+from ..cve.cache import CveCache
+from ..cve.osv import OsvClient
+from ..cve.nvd import NvdClient
 from . import uploads
 
 
@@ -73,7 +77,7 @@ def run_firmware_job(ctx: JobCtx, target_id: str, file_path: str, filename: str)
     ctx.log("info", f"secret candidates: {len(secrets)}")
     _checkpoint(ctx)
 
-    ctx.stage("binary-analysis", 60)
+    ctx.stage("binary-analysis", 55)
     if ident.get("is_elf"):
         info = elf.analyze_binary(file_path)
         ctx.engine.add_evidence(Evidence("elf", f"ELF {info.get('machine','?')} "
@@ -90,8 +94,24 @@ def run_firmware_job(ctx: JobCtx, target_id: str, file_path: str, filename: str)
                                 ident.get("description", "")))
     _checkpoint(ctx)
 
+    ctx.stage("cve-candidates", 80)
+    _firmware_cve_stage(ctx, target_id, strings)
+
     ctx.stage("done", 100)
     return _summary(ctx)
+
+
+def _firmware_cve_stage(ctx: JobCtx, target_id: str, strings: list) -> None:
+    """Version-string component detection -> NVD candidate CVEs (POTENTIAL / verify)."""
+    try:
+        cache = CveCache(ctx.store.path)
+        hits = cve_scanner.scan_firmware_strings(
+            strings, osv=OsvClient(cache=cache), nvd=NvdClient(cache=cache))
+    except Exception as e:  # noqa: BLE001 — never fabricate on failure
+        ctx.log("warn", f"CVE candidate lookup skipped: {e}")
+        return
+    n = cve_scanner.record_hits(ctx.engine, target_id, hits)
+    ctx.log("info", f"firmware CVE candidates (version-string, verify): {n}")
 
 
 # ----------------------------------------------------------------------------- source
@@ -109,6 +129,29 @@ def run_source_job(ctx: JobCtx, target_id: str, root_dir: str) -> dict:
     res = emb.analyze_source_tree(target_id, root_dir)
     ctx.log("info", f"clang-ast: {res['files']} files, {res['functions']} functions, "
                     f"{res['signals']} sink signals")
+    ctx.stage("done", 100)
+    return _summary(ctx)
+
+
+# -------------------------------------------------------------------------- dependency SCA
+def run_sca_job(ctx: JobCtx, target_id: str, manifests: list) -> dict:
+    """manifests: list of (filename, text). Detect components -> OSV known CVEs (KNOWN)."""
+    ctx.engine.set_phase(Phase.RECONNAISSANCE)
+    cache = CveCache(ctx.store.path)
+    osv = OsvClient(cache=cache)
+    total_components = 0
+    total_hits = 0
+    for i, (filename, text) in enumerate(manifests):
+        ctx.stage(f"scan:{filename}", min(20 + i * 20, 90))
+        comps, hits = cve_scanner.parse_and_scan(text, filename, osv=osv)
+        total_components += len(comps)
+        ctx.engine.add_evidence(Evidence("sca", f"{filename}: {len(comps)} components, "
+                                         f"{len(hits)} known CVEs", ""))
+        total_hits += cve_scanner.record_hits(ctx.engine, target_id, hits)
+        ctx.log("info", f"{filename}: {len(comps)} components -> {total_hits} CVEs so far")
+        _checkpoint(ctx)
+    if total_components == 0:
+        ctx.log("warn", "no pinned components parsed from the provided manifest(s)")
     ctx.stage("done", 100)
     return _summary(ctx)
 
@@ -165,11 +208,43 @@ def run_web_job(ctx: JobCtx, target: Target, artifacts: dict) -> dict:
                           location=it["url"] or "token")
     _checkpoint(ctx)
 
-    ctx.stage("authorized-metadata", 85)
+    ctx.stage("authorized-metadata", 80)
     _maybe_metadata_fetch(ctx, target)
+
+    if artifacts.get("nuclei_cve"):
+        ctx.stage("authorized-cve-scan", 92)
+        _maybe_nuclei_cve(ctx, target)
 
     ctx.stage("done", 100)
     return _summary(ctx)
+
+
+def _maybe_nuclei_cve(ctx: JobCtx, target: Target) -> None:
+    """Authorized nuclei CVE-template scan — ONLY if the Authorizer allows this url."""
+    url = target.notes if target.notes.startswith("http") else ""
+    if not url or not ctx.engine.authorizer.allows_active(target, url, "nuclei-cve"):
+        ctx.log("info", "nuclei CVE scan skipped (not authorized/in-scope/approved)")
+        return
+    try:
+        res = integrations.run_nuclei(url, ctx.engine.authorizer, target, templates="cves/")
+    except Exception as e:  # noqa: BLE001
+        ctx.log("warn", f"nuclei scan skipped: {e}")
+        return
+    if res["status"] != "ran":
+        ctx.log("warn", f"nuclei: {res['status']}")
+        return
+    tid = target.id
+    for r in res["results"]:
+        info = r.get("info", {})
+        name = info.get("name", r.get("template-id", "nuclei finding"))
+        sev = info.get("severity", "unknown")
+        cve = next((x for x in (info.get("classification", {}) or {}).get("cve-id", []) or []), None)
+        ctx.engine.add_evidence(Evidence("nuclei", f"{name} @ {r.get('matched-at', url)}",
+                                         str(r)[:2000]))
+        _emit(ctx, tid, f"{cve + ': ' if cve else ''}{name}", Domain.WEB,
+              cwe=None, severity=sev, location=r.get("matched-at", url),
+              remediation="Verify the match against the authorized target and patch.")
+    ctx.log("info", f"authorized nuclei CVE scan: {len(res['results'])} result(s)")
 
 
 def _maybe_metadata_fetch(ctx: JobCtx, target: Target) -> None:
