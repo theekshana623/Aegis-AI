@@ -23,6 +23,13 @@ class _FakeNvd:
         return NvdCve(cve=cid, summary="Log4Shell", severity="critical", cvss=10.0)
 
 
+class _FakeKev:
+    def is_known_exploited(self, cid):
+        return bool(cid) and cid.upper() == "CVE-2021-44228"
+    def entry(self, cid):
+        return None
+
+
 class _FakeRepo:
     def __init__(self, findings): self._f = findings
     def findings(self, sid): return self._f
@@ -36,6 +43,7 @@ def _ctx(findings=None):
     ctx.session_ids = ["s1"]
     ctx.osv = _FakeOsv()
     ctx.nvd = _FakeNvd()
+    ctx.kev = _FakeKev()
     from aegis.ai.assistant import Assistant
     ctx.assistant = Assistant(api_key=None)
     return ctx

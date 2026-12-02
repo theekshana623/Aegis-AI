@@ -68,7 +68,9 @@
     </div>
     <div class="composer">
       <div class="composer-inner">
-        <textarea id="input" rows="1" placeholder="Message Aegis…  (CVE-2021-44228, or paste a requirements.txt)"></textarea>
+        <input type="file" id="file" style="display:none" onchange="uploadFile()">
+        <button id="attach" class="attach" onclick="document.getElementById('file').click()" title="Attach a file (code, log, firmware, source archive)">📎</button>
+        <textarea id="input" rows="1" placeholder="Message Aegis…  (ask a security question, CVE-2021-44228, or paste a manifest)"></textarea>
         <button id="send" onclick="send()" title="Send">↑</button>
       </div>
       <div class="note">Investigative aid. Tools use real OSV/NVD data; findings are never auto-confirmed.
@@ -98,8 +100,9 @@ function cardHtml(c){
   if(c.type==='link') return '<div class="link-card"><a href="'+esc(c.href)+'">'+esc(c.label)+'</a></div>';
   if(c.type==='cve'){
     const sev=(c.severity||'unknown').toLowerCase();
-    let h='<div class="cve-card '+sev+'"><div class="top"><span class="id">'+esc(c.cve||'advisory')+'</span>'+
+    let h='<div class="cve-card '+(c.kev?'kev ':'')+sev+'"><div class="top"><span class="id">'+esc(c.cve||'advisory')+'</span>'+
       '<span class="sev">'+esc(c.severity||'?')+'</span>';
+    if(c.kev) h+='<span class="kevbadge">⚠ KEV · actively exploited</span>';
     if(c.component) h+='<span class="cmp">'+esc(c.component)+'</span>';
     h+='</div>';
     if(c.summary) h+='<div class="sum">'+esc(c.summary)+'</div>';
@@ -131,13 +134,41 @@ async function send(){
   input.value=''; input.style.height='auto';
   addMsg('user', msg, []);
   const pending=addMsg('assistant', null, []);
+  const content=pending.querySelector('.content');
   try{
-    const r=await fetch('/api/chat/'+CID, {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF}, body:JSON.stringify({message:msg})});
-    const data=await r.json();
-    pending.querySelector('.content').innerHTML=mdToHtml(data.text||'(no response)');
-    pending.querySelector('.cards').innerHTML=(data.cards||[]).map(cardHtml).join('');
-  }catch(e){ pending.querySelector('.content').innerHTML=mdToHtml('Sorry — the request failed.'); }
+    const r=await fetch('/api/chat/'+CID+'/stream', {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF}, body:JSON.stringify({message:msg})});
+    if(r.status===302 || r.status===401){ content.innerHTML=mdToHtml('Your session expired — please **reload the page** and sign in again.'); return; }
+    if(!r.ok || !r.body){ content.innerHTML=mdToHtml('The server returned an error ('+r.status+'). Try again.'); return; }
+    const reader=r.body.getReader(), dec=new TextDecoder(); let buf='', acc='', cards=[];
+    content.innerHTML='';
+    while(true){
+      const {value, done}=await reader.read(); if(done) break;
+      buf+=dec.decode(value, {stream:true});
+      let idx;
+      while((idx=buf.indexOf('\n\n'))>=0){
+        const line=buf.slice(0, idx); buf=buf.slice(idx+2);
+        if(!line.startsWith('data:')) continue;
+        let evt; try{ evt=JSON.parse(line.slice(5).trim()); }catch(e){ continue; }
+        if(evt.delta){ acc+=evt.delta; content.innerHTML=mdToHtml(acc); thread.scrollTop=thread.scrollHeight; }
+        if(evt.done){ cards=evt.cards||[]; pending.querySelector('.cards').innerHTML=cards.map(cardHtml).join(''); }
+      }
+    }
+    if(!acc) content.innerHTML=mdToHtml('(no response)');
+  }catch(e){ content.innerHTML=mdToHtml("Couldn't reach the server — is it still running? (Restart `python3 -m aegis.server`, then reload this page.)"); }
   thread.scrollTop=thread.scrollHeight;
+}
+async function uploadFile(){
+  const fi=document.getElementById('file'); const f=fi.files[0]; if(!f) return;
+  addMsg('user', '📎 '+f.name, []);
+  const pending=addMsg('assistant', null, []);
+  const fd=new FormData(); fd.append('file', f);
+  try{
+    const r=await fetch('/api/chat/'+CID+'/upload', {method:'POST', headers:{'X-CSRF-Token':CSRF}, body:fd});
+    const data=await r.json();
+    pending.querySelector('.content').innerHTML=mdToHtml(data.text||'(processed)');
+    pending.querySelector('.cards').innerHTML=(data.cards||[]).map(cardHtml).join('');
+  }catch(e){ pending.querySelector('.content').innerHTML=mdToHtml('Upload failed — is the server running?'); }
+  fi.value=''; thread.scrollTop=thread.scrollHeight;
 }
 function useChip(el){ input.value=el.textContent.trim(); input.focus(); input.style.height='auto'; input.style.height=input.scrollHeight+'px'; }
 input.addEventListener('input', ()=>{ input.style.height='auto'; input.style.height=Math.min(input.scrollHeight,180)+'px'; });

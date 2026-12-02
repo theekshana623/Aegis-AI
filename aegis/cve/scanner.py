@@ -13,6 +13,7 @@ from ..core.models import Finding, Evidence, Classification, Domain
 from . import manifests, firmware_cve
 from .osv import OsvClient
 from .nvd import NvdClient
+from .kev import KevCatalog
 
 
 @dataclass
@@ -23,11 +24,26 @@ class CveHit:
     severity: str
     summary: str
     fixed: list[str]
-    source: str             # OSV / NVD / nuclei
+    source: str             # OSV / GHSA / NVD / nuclei
     candidate: bool         # True => version-string heuristic (verify)
+    kev: bool = False       # CVE is in the CISA Known-Exploited catalog
 
 
-def scan_components(components, osv: OsvClient | None = None) -> list[CveHit]:
+def _apply_kev(hits: list["CveHit"], kev: KevCatalog | None) -> list["CveHit"]:
+    if not kev:
+        return hits
+    for h in hits:
+        if h.cve and kev.is_known_exploited(h.cve):
+            h.kev = True
+    return hits
+
+
+def _osv_source(advisory_id: str) -> str:
+    return "OSV·GHSA" if advisory_id.startswith("GHSA-") else "OSV"
+
+
+def scan_components(components, osv: OsvClient | None = None,
+                    kev: KevCatalog | None = None) -> list[CveHit]:
     """Match known dependency components against OSV. Returns KNOWN-grade hits."""
     osv = osv or OsvClient()
     hits: list[CveHit] = []
@@ -36,12 +52,28 @@ def scan_components(components, osv: OsvClient | None = None) -> list[CveHit]:
             hits.append(CveHit(cve=v.cve, advisory_id=v.id,
                                component=f"{comp.name}@{comp.version}",
                                severity=v.severity, summary=v.summary,
-                               fixed=v.fixed, source="OSV", candidate=False))
-    return hits
+                               fixed=v.fixed, source=_osv_source(v.id), candidate=False))
+    return _apply_kev(hits, kev)
+
+
+def coverage(components, hits: list[CveHit]) -> dict:
+    """Honest coverage summary: what was queried, matched, and the caveats."""
+    matched = {h.component for h in hits}
+    all_comp = {f"{c.name}@{c.version}" for c in components}
+    return {
+        "sources": ["OSV.dev (GHSA/PyPA/RustSec/npm/Go/…)", "CISA KEV"],
+        "components_detected": len(all_comp),
+        "components_with_cves": len(matched),
+        "components_clean_or_unmatched": sorted(all_comp - matched),
+        "kev_flagged": sum(1 for h in hits if h.kev),
+        "caveats": ("Matches are version-range based via OSV; a clean result is not proof of "
+                    "safety (advisory DBs are incomplete and only pinned versions are checked)."),
+    }
 
 
 def scan_firmware_strings(strings_list, osv: OsvClient | None = None,
-                          nvd: NvdClient | None = None, max_lookups: int = 8) -> list[CveHit]:
+                          nvd: NvdClient | None = None, kev: KevCatalog | None = None,
+                          max_lookups: int = 8) -> list[CveHit]:
     """Version-string components -> NVD/OSV candidate CVEs (POTENTIAL / verify)."""
     osv = osv or OsvClient()
     nvd = nvd or NvdClient()
@@ -52,7 +84,7 @@ def scan_firmware_strings(strings_list, osv: OsvClient | None = None,
             hits.append(CveHit(cve=c.cve, advisory_id=c.cve, component=f"{hit.product} {hit.version}",
                                severity=c.severity, summary=c.summary, fixed=[],
                                source="NVD", candidate=True))
-    return hits
+    return _apply_kev(hits, kev)
 
 
 def parse_and_scan(text: str, filename: str = "", osv: OsvClient | None = None):
@@ -64,11 +96,14 @@ def parse_and_scan(text: str, filename: str = "", osv: OsvClient | None = None):
 # --- mapping to engine findings ---
 def hit_to_finding(hit: CveHit, target_id: str) -> Finding:
     cls = Classification.POTENTIAL if hit.candidate else Classification.KNOWN
-    title = f"{hit.cve or hit.advisory_id}: {hit.component}"
+    tag = "[KEV] " if hit.kev else ""
+    title = f"{tag}{hit.cve or hit.advisory_id}: {hit.component}"
     if hit.candidate:
         title += " (version-string candidate — verify)"
     remediation = (f"Upgrade past {', '.join(hit.fixed)}." if hit.fixed
                    else "Confirm the component/version and apply the vendor's fix.")
+    if hit.kev:
+        remediation = "ACTIVELY EXPLOITED (CISA KEV) — prioritize. " + remediation
     return Finding(title=title, domain=Domain.WEB if hit.source == "nuclei" else Domain.EMBEDDED,
                    classification=cls, target_id=target_id, cwe=None,
                    severity=hit.severity, location=hit.component,
@@ -83,8 +118,9 @@ def record_hits(engine, target_id: str, hits: list[CveHit]) -> int:
         if key in seen:
             continue
         seen.add(key)
-        ev = Evidence(h.source.lower() if h.source != "nuclei" else "nuclei",
-                      f"{h.source}: {h.cve or h.advisory_id} on {h.component} ({h.severity})",
+        kev_note = " [CISA KEV: actively exploited]" if h.kev else ""
+        ev = Evidence("nuclei" if h.source == "nuclei" else "sca",
+                      f"{h.source}: {h.cve or h.advisory_id} on {h.component} ({h.severity}){kev_note}",
                       (h.summary + ("\nfixed: " + ", ".join(h.fixed) if h.fixed else ""))[:2000])
         f = hit_to_finding(h, target_id)
         engine.record_finding(f, [ev])

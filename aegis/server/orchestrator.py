@@ -16,13 +16,14 @@ from typing import Callable
 from ..core.engine import Engine
 from ..core.models import Target, Domain, Phase, Finding, Evidence, Classification
 from ..core.scope import Authorizer
-from ..embedded import fw, elf, clang_ast
+from ..embedded import fw, elf, clang_ast, extract as fw_extract
 from ..embedded.module import EmbeddedModule
 from ..web import passive, burp as burp_mod, integrations
 from ..cve import scanner as cve_scanner
 from ..cve.cache import CveCache
 from ..cve.osv import OsvClient
 from ..cve.nvd import NvdClient
+from ..cve.kev import KevCatalog
 from . import uploads
 
 
@@ -94,11 +95,78 @@ def run_firmware_job(ctx: JobCtx, target_id: str, file_path: str, filename: str)
                                 ident.get("description", "")))
     _checkpoint(ctx)
 
-    ctx.stage("cve-candidates", 80)
-    _firmware_cve_stage(ctx, target_id, strings)
+    ctx.stage("extract", 68)
+    extra_strings = _extract_stage(ctx, target_id, file_path, filename)
+    _checkpoint(ctx)
+
+    ctx.stage("cve-candidates", 85)
+    _firmware_cve_stage(ctx, target_id, strings + extra_strings)
 
     ctx.stage("done", 100)
     return _summary(ctx)
+
+
+def _extract_stage(ctx: JobCtx, target_id: str, file_path: str, filename: str) -> list:
+    """binwalk inventory + extraction, then analyze carved ELFs/sources/manifests.
+    Returns extra strings collected from extracted text (for the CVE stage)."""
+    import os
+    import tempfile
+    extra_strings: list = []
+    sig = fw_extract.signature_scan(file_path)
+    if sig:
+        inv = "\n".join(f"@{s['offset']}: {s['description']}" for s in sig[:60])
+        ctx.engine.add_evidence(Evidence("fw-extract",
+                                f"binwalk: {len(sig)} signature(s)", inv))
+        ctx.log("info", f"binwalk signatures: {len(sig)}")
+    if not fw_extract.available():
+        ctx.log("warn", "binwalk not installed — extraction skipped")
+        return extra_strings
+    dest = tempfile.mkdtemp(prefix="aegis-extract-")
+    res = fw_extract.extract(file_path, dest)
+    ctx.log("info", f"extraction: {res['status']} ({len(res['files'])} files) {res['note']}")
+    ctx.engine.add_evidence(Evidence("fw-extract",
+                            f"extraction {res['status']}: {len(res['files'])} files",
+                            res.get("note", "")))
+    if not res["files"]:
+        return extra_strings
+    cls = fw_extract.find_analyzable(dest, res["files"])
+    # carved ELF binaries -> dangerous imports
+    for elf_path in cls["elves"]:
+        for d in fw.dangerous_imports(elf_path):
+            _emit(ctx, target_id, f"Dangerous call in carved binary: {d['detail']}",
+                  Domain.EMBEDDED, cwe=d["cwe"],
+                  location=f"{filename}!{os.path.basename(elf_path)}:{d['symbol']}",
+                  severity="low", remediation="Audit the carved binary; prefer bounded APIs.")
+        extra_strings += fw.extract_strings(elf_path, limit=2000)
+    # carved sources -> clang-AST
+    if cls["sources"]:
+        emb = EmbeddedModule(ctx.engine)
+        roots = {os.path.dirname(s) for s in cls["sources"]}
+        for root in list(roots)[:10]:
+            try:
+                emb.analyze_source_tree(target_id, root)
+            except Exception as e:  # noqa: BLE001
+                ctx.log("warn", f"carved source analysis skipped: {e}")
+    # carved manifests -> SCA
+    for mf in cls["manifests"]:
+        try:
+            with open(mf, errors="replace") as f:
+                text = f.read()
+            comps, hits = cve_scanner.parse_and_scan(text, os.path.basename(mf),
+                                                     osv=OsvClient(cache=CveCache(ctx.store.path)))
+            cve_scanner.record_hits(ctx.engine, target_id, hits)
+            if hits:
+                ctx.log("info", f"carved {os.path.basename(mf)}: {len(hits)} CVEs")
+        except Exception as e:  # noqa: BLE001
+            ctx.log("warn", f"carved manifest scan skipped: {e}")
+    # carved text -> extra strings for version-string CVE stage
+    for t in cls["texts"][:50]:
+        try:
+            with open(t, errors="replace") as f:
+                extra_strings += f.read().splitlines()[:500]
+        except OSError:
+            pass
+    return extra_strings
 
 
 def _firmware_cve_stage(ctx: JobCtx, target_id: str, strings: list) -> None:
@@ -106,7 +174,8 @@ def _firmware_cve_stage(ctx: JobCtx, target_id: str, strings: list) -> None:
     try:
         cache = CveCache(ctx.store.path)
         hits = cve_scanner.scan_firmware_strings(
-            strings, osv=OsvClient(cache=cache), nvd=NvdClient(cache=cache))
+            strings, osv=OsvClient(cache=cache), nvd=NvdClient(cache=cache),
+            kev=KevCatalog(cache=cache))
     except Exception as e:  # noqa: BLE001 — never fabricate on failure
         ctx.log("warn", f"CVE candidate lookup skipped: {e}")
         return
@@ -139,16 +208,23 @@ def run_sca_job(ctx: JobCtx, target_id: str, manifests: list) -> dict:
     ctx.engine.set_phase(Phase.RECONNAISSANCE)
     cache = CveCache(ctx.store.path)
     osv = OsvClient(cache=cache)
+    kev = KevCatalog(cache=cache)
     total_components = 0
     total_hits = 0
+    kev_total = 0
     for i, (filename, text) in enumerate(manifests):
         ctx.stage(f"scan:{filename}", min(20 + i * 20, 90))
-        comps, hits = cve_scanner.parse_and_scan(text, filename, osv=osv)
+        comps = cve_scanner.manifests.parse(text, filename)
+        hits = cve_scanner.scan_components(comps, osv=osv, kev=kev)
+        cov = cve_scanner.coverage(comps, hits)
+        kev_total += cov["kev_flagged"]
         total_components += len(comps)
         ctx.engine.add_evidence(Evidence("sca", f"{filename}: {len(comps)} components, "
-                                         f"{len(hits)} known CVEs", ""))
+                                         f"{len(hits)} known CVEs, {cov['kev_flagged']} KEV",
+                                         "coverage: " + str(cov)))
         total_hits += cve_scanner.record_hits(ctx.engine, target_id, hits)
-        ctx.log("info", f"{filename}: {len(comps)} components -> {total_hits} CVEs so far")
+        ctx.log("info", f"{filename}: {len(comps)} components -> {total_hits} CVEs "
+                        f"({kev_total} actively exploited)")
         _checkpoint(ctx)
     if total_components == 0:
         ctx.log("warn", "no pinned components parsed from the provided manifest(s)")
@@ -260,6 +336,7 @@ def _maybe_metadata_fetch(ctx: JobCtx, target: Target) -> None:
         import requests  # optional
         r = requests.get(url, timeout=10, allow_redirects=False)
         hdrs = dict(r.headers)
+        html = r.text[:200000] if r.headers.get("content-type", "").startswith("text") else ""
         ctx.engine.add_evidence(Evidence("http-repro",
                                 f"GET {url} -> {r.status_code}", str(hdrs)[:4000]))
         tid = target.id
@@ -267,8 +344,46 @@ def _maybe_metadata_fetch(ctx: JobCtx, target: Target) -> None:
             _emit(ctx, tid, f"Missing security header: {issue['detail']}", Domain.WEB,
                   cwe=issue["cwe"], severity=issue["severity"], location=url)
         ctx.log("info", f"authorized metadata GET {url} -> {r.status_code}")
+        _web_assessment(ctx, tid, url, hdrs, html)
     except Exception as e:  # noqa: BLE001
         ctx.log("warn", f"metadata fetch failed: {e}")
+
+
+def _web_assessment(ctx: JobCtx, tid: str, url: str, headers: dict, html: str) -> None:
+    """Technology/version fingerprint + endpoint discovery + tech->CVE cross-match."""
+    from ..web import recon
+    techs = recon.fingerprint(headers, html)
+    if techs:
+        inv = "\n".join(f"{t.name} {t.version or '?'} (via {t.source})" for t in techs)
+        ctx.engine.add_evidence(Evidence("web-recon", f"{len(techs)} technologies fingerprinted", inv))
+        ctx.log("info", f"fingerprint: {', '.join(t.name for t in techs)}")
+    endpoints = recon.discover_endpoints(html, url)
+    ctx.engine.add_evidence(Evidence("web-recon",
+                            f"endpoints: {len(endpoints['links'])} links, "
+                            f"{len(endpoints['scripts'])} scripts, {len(endpoints['apis'])} api",
+                            str(endpoints)[:4000]))
+    # cross-match versioned tech -> CVEs
+    cache = CveCache(ctx.store.path)
+    osv, nvd, kev = OsvClient(cache=cache), NvdClient(cache=cache), KevCatalog(cache=cache)
+    hits = []
+    for t in techs:
+        if not t.version:
+            continue
+        if t.ecosystem:  # e.g. npm libs -> OSV
+            for v in osv.query(t.ecosystem, t.name, t.version):
+                hits.append(cve_scanner.CveHit(cve=v.cve, advisory_id=v.id,
+                            component=f"{t.name}@{t.version}", severity=v.severity,
+                            summary=v.summary, fixed=v.fixed,
+                            source=cve_scanner._osv_source(v.id), candidate=False))
+        else:            # servers/frameworks -> NVD candidates
+            for c in nvd.search(t.name, t.version, limit=3):
+                hits.append(cve_scanner.CveHit(cve=c.cve, advisory_id=c.cve,
+                            component=f"{t.name} {t.version}", severity=c.severity,
+                            summary=c.summary, fixed=[], source="NVD", candidate=True))
+    cve_scanner._apply_kev(hits, kev)
+    n = cve_scanner.record_hits(ctx.engine, tid, hits)
+    if n:
+        ctx.log("info", f"web tech CVE matches: {n}")
 
 
 # ---------------------------------------------------------------------------- helpers

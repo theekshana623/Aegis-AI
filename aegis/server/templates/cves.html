@@ -3,8 +3,10 @@
 {% block heading %}CVEs{% endblock %}
 {% block body %}
 <h1 class="page">Known CVEs</h1>
-<p class="sub">{{ cves|length }} CVE finding(s) across your scans. <b>KNOWN</b> = exact dependency
-  match (OSV); <b>POTENTIAL</b> = firmware version-string candidate (verify).</p>
+<p class="sub">{{ cves|length }} CVE finding(s) across your scans
+  {% set kevn = cves|selectattr('_kev')|list|length %}
+  {% if kevn %}· <span style="color:var(--danger);font-weight:600">{{ kevn }} actively exploited (CISA KEV)</span>{% endif %}.
+  <b>KNOWN</b> = exact dependency match (OSV); <b>POTENTIAL</b> = firmware version-string candidate (verify).</p>
 <div class="card">
   {% if cves %}
   <table>
@@ -12,7 +14,8 @@
     <tbody>
     {% for f in cves %}
       <tr>
-        <td><span class="badge soft">{{ f.severity or '—' }}</span></td>
+        <td><span class="badge soft">{{ f.severity or '—' }}</span>
+          {% if f._kev %}<span class="badge" style="background:var(--danger)">KEV</span>{% endif %}</td>
         <td><a href="{{ url_for('main.finding_detail', sid=f._sid, fid=f.id) }}">{{ f.title }}</a></td>
         <td class="mono">{{ f.location or '-' }}</td>
         <td>{{ f.classification }}</td>
